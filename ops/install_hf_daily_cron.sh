@@ -2,8 +2,8 @@
 # 用 crontab 安装 HF Daily Papers 每日任务（系统没有 systemd 时的 Linux 方案）。
 #
 # 写入两行（带标记，便于替换/卸载）：
-#   0 12 * * *  每天 12:00 跑
-#   @reboot      开机补跑（脚本内部有"到点才跑 + 当天打卡"，早于 12:00 会自行跳过）
+#   30 7 * * *  每天 07:30 跑（HF_RUN_AFTER=07:30，与触发时间对齐）
+#   @reboot      开机补跑（脚本内部有"到点才跑 + 当天打卡"，早于 07:30 会自行跳过）
 #
 # 前提：cron 守护进程在跑，且会在 WSL 启动时自动运行（`service cron status` 可查）。
 # 若 cron 没在跑：需要 root，`sudo service cron start`；要开机自启可给 /etc/wsl.conf 加
@@ -32,8 +32,8 @@ command -v crontab >/dev/null || { echo "没有 crontab。" >&2; exit 1; }
 tmp="$(mktemp)"
 crontab -l 2>/dev/null | grep -vF "$MARK" > "$tmp" || true
 cat >> "$tmp" <<EOF
-0 12 * * * $JOB $MARK
-@reboot $JOB $MARK
+30 7 * * * HF_RUN_AFTER=07:30 $JOB $MARK
+@reboot HF_RUN_AFTER=07:30 $JOB $MARK
 EOF
 crontab "$tmp"; rm -f "$tmp"
 

@@ -10,6 +10,9 @@ WorkingDirectory=@WS@
 ExecStart=@WS@/ops/hf_daily_job.sh
 Environment=PAPERCAST_BASE=http://127.0.0.1:8000
 Environment=XHS_MCP_BASE=http://127.0.0.1:18060
+# 脚本内部的「到点才跑」阈值：必须与 timer 的 OnCalendar 对齐（07:30），
+# 否则 07:30 的触发会因为「未到 12:00」被自己跳过。
+Environment=HF_RUN_AFTER=07:30
 # 5 篇论文逐篇生成，LLM 慢时可能 20-30 分钟，给足预算。
 TimeoutStartSec=5400
 Nice=10

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 安装/卸载 HF Daily Papers 每日定时任务（systemd user timer，每天 12:00）。
+# 安装/卸载 HF Daily Papers 每日定时任务（systemd user timer，每天 07:30）。
 #
 # 用法：
 #   ./ops/install_hf_daily_timer.sh              # 安装并启用
