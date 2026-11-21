@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """每日 HF Daily Papers → 小红书定时发布。
 
-流程（由 systemd timer 每天 12:00 触发，关机错过则开机补跑，见 ops/systemd/）：
+流程（由 systemd timer 每天 07:30 触发，关机错过则开机补跑，见 ops/systemd/）：
     1. 从 papercast-server 拿 HF daily papers，按 upvotes 取前 N（默认 5）；
     2. 用 var/state/hf-daily-job/seen.json 去重，已处理过的 arXiv id 不再碰；
     3. 对每篇新论文 POST /api/runs 生成小红书图文，自动放行 publish 闸门（draft，
@@ -42,8 +42,8 @@ XHS_MCP_BASE = os.environ.get("XHS_MCP_BASE", "http://127.0.0.1:18060").rstrip("
 RUNS_DIR = Path(os.environ.get("PAPERCAST_DATA_DIR", WS / "var" / "runs"))
 
 TOP_N = int(os.environ.get("HF_DAILY_TOP", "5"))
-RUN_AFTER = os.environ.get("HF_RUN_AFTER", "12:00")            # 每天几点后才允许跑（早于此时刻的触发直接跳过）
-PUBLISH_AT = os.environ.get("HF_PUBLISH_AT", "18:00")          # 当天排期起点 HH:MM
+RUN_AFTER = os.environ.get("HF_RUN_AFTER", "07:30")            # 每天几点后才允许跑（早于此时刻的触发直接跳过）
+PUBLISH_AT = os.environ.get("HF_PUBLISH_AT", "11:00")          # 当天排期起点 HH:MM（默认早 11:00，与 unit 里的 Environment 对齐）
 PUBLISH_GAP_MIN = int(os.environ.get("HF_PUBLISH_GAP_MIN", "15"))
 RUN_TIMEOUT_SEC = int(os.environ.get("HF_RUN_TIMEOUT_SEC", str(30 * 60)))
 POLL_INTERVAL_SEC = int(os.environ.get("HF_POLL_INTERVAL_SEC", "5"))
@@ -138,10 +138,32 @@ def create_run(paper: dict[str, Any]) -> str:
 
 
 def wait_run(run_id: str, timeout_sec: int) -> dict[str, Any]:
-    """轮询到 done/failed；遇到闸门自动放行（publish→draft，其余→continue）。"""
+    """轮询到 done/failed；遇到闸门自动放行（publish→draft，其余→continue）。
+
+    轮询本身必须扛得住后端"卡一下"：intake 解析大 PDF（PyMuPDF 一次 80-90s，2026-11-14
+    的两篇 24-26MB 论文）时，后端会有一段时间不响应，原来的 `timeout=20` 直接把整篇判失败
+    —— 其实 run 还在后端跑、最后还会停在发布闸门，白白丢一天（11-13~11-16 连续踩）。
+    现在：单次读超时算瞬态，继续轮询到整体 deadline；只有 4xx（408/429 除外）才立刻放弃。
+    """
     deadline = time.time() + timeout_sec
+    transient = 0
     while time.time() < deadline:
-        run = _request("GET", f"{PAPERCAST_BASE}/api/runs/{run_id}", timeout=20)
+        try:
+            run = _request("GET", f"{PAPERCAST_BASE}/api/runs/{run_id}", timeout=60)
+        except urllib.error.HTTPError as exc:
+            if 400 <= exc.code < 500 and exc.code not in (408, 429):
+                raise
+            transient += 1
+            if transient in (1, 5, 20):
+                log(f"  run {run_id} 轮询遇到 HTTP {exc.code}，继续等（第 {transient} 次）")
+            time.sleep(POLL_INTERVAL_SEC)
+            continue
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            transient += 1
+            if transient in (1, 5, 20):
+                log(f"  run {run_id} 轮询超时/断连（后端忙），继续等：{type(exc).__name__} 第 {transient} 次")
+            time.sleep(POLL_INTERVAL_SEC)
+            continue
         status = run.get("status")
         if status == "waiting":
             gate_stage = next((s for s in run.get("stages", []) if s.get("status") == "waiting"), None)
@@ -153,11 +175,14 @@ def wait_run(run_id: str, timeout_sec: int) -> dict[str, Any]:
                         "POST",
                         f"{PAPERCAST_BASE}/api/runs/{run_id}/stages/{sid}/gate",
                         {"optionId": option},
-                        timeout=20,
+                        timeout=60,
                     )
                     log(f"  run {run_id} 放行闸门 {sid} → {option}")
                 except urllib.error.HTTPError as exc:
                     log(f"  run {run_id} 放行闸门 {sid} 失败（可能已被处理）：{exc.code}")
+                except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+                    # 与轮询同一个道理：闸门 POST 卡一下不代表 run 失败，下一轮还会看到 waiting。
+                    log(f"  run {run_id} 放行闸门 {sid} 超时/断连，继续等：{type(exc).__name__}")
         if status in ("done", "failed"):
             return run
         time.sleep(POLL_INTERVAL_SEC)
@@ -256,7 +281,7 @@ def publish_scheduled(export: dict[str, Any], schedule_at: str) -> dict[str, Any
 def run_job(date: str | None, limit: int, force: bool, dry_run: bool) -> int:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
 
-    # 单实例锁：cron 的 @reboot 与 12:00、systemd timer、手动触发可能撞在一起，
+    # 单实例锁：cron 的 @reboot 与 07:30、systemd timer、手动触发可能撞在一起，
     # 抢不到锁的直接退出，避免同一批论文被重复生成/排期。
     lock_path = STATE_DIR / "job.lock"
     lock_fh = open(lock_path, "w")

@@ -438,3 +438,34 @@ def test_write_spec_prompt_carries_figure_list_and_brief(fake_ctx, make_run):
     assert "海报" in system
     assert "fig-1.png" in user and "fig-2.png" in user
     assert "海报要突出方法" in user
+
+
+def test_demo_figure_order_puts_effect_samples_before_architecture():
+    """首图要「效果」不要「结构」：2026-10-28 用户打回 MOSS-Image 首图选了架构图。"""
+    from app.modules.poster_stage import demo_figure_order
+
+    figs = [
+        {"file": "fig-2.png", "caption": "Figure 2 Overview of MOSS-Image. An intent-aware pipeline", "width": 1086, "height": 601},
+        {"file": "fig-1.png", "caption": "Figure 1 Complex graphic generation from a concise user request", "width": 1088, "height": 556},
+        {"file": "fig-3.png", "caption": "Figure 3 Pretraining recipe", "width": 1086, "height": 414},
+    ]
+    assert [f["file"] for f in demo_figure_order(figs)][0] == "fig-1.png"
+
+
+def test_demo_figure_order_prefers_tall_sample_when_captions_tie():
+    """图注一样「看不出是效果图」时，竖版/方版更像一栏样例，排在横版长条前面。"""
+    from app.modules.poster_stage import demo_figure_order
+
+    figs = [
+        {"file": "fig-9.png", "caption": "", "width": 1600, "height": 400},
+        {"file": "fig-8.png", "caption": "", "width": 900, "height": 1200},
+    ]
+    assert demo_figure_order(figs)[0]["file"] == "fig-8.png"
+
+
+def test_demo_figure_order_keeps_every_figure():
+    """只排顺序，不删图（模型仍然自由选）。"""
+    from app.modules.poster_stage import demo_figure_order
+
+    figs = [{"file": f"fig-{i}.png", "caption": "architecture"} for i in range(1, 6)]
+    assert len(demo_figure_order(figs)) == 5

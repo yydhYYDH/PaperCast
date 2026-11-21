@@ -28,16 +28,27 @@ import pymupdf
 #   "Figure 1:" / "Fig. 2." / "TABLE 3:"  → 常规
 #   "Fig. 2 | HPO-wise cross-dataset ..." / "Extended Data Fig. 1 | Overview ..."
 #                                        → Nature/Springer 排版，分隔符是竖线且可能带前缀
+#   "Figure 1 Complex graphic generation ..." → **无分隔符**、编号后直接空格的排版
+#                                        （MOSS-Image 2610.23374 就是这么排的，2026-10-28 实测：
+#                                        漏了这一支，Figure 1 的 caption 根本没被认出来，
+#                                         第 2 页那张五栏对比图整张没进 figures.json）
 CAP_RE = re.compile(
     r"^\s*(?P<ext>Extended\s+Data|Supplementary|Supplemental)?\s*"
-    r"(?P<kw>Figure|Fig\.?|TABLE|Table|Tab\.?)\s*(?P<num>\d+|[IVX]+)\s*[:.|]",
+    r"(?P<kw>Figure|Fig\.?|TABLE|Table|Tab\.?)\s*(?P<num>\d+|[IVX]+)\s*"
+    # 注意 `(?-i:…)`：整个正则带 re.I，不加这一层的话 `[A-Z]` 会连小写一起匹配，
+    # "Figure 3 illustrates ..." 这类正文句子就会被当成图注（2026-11-22 实测）。
+    r"(?:[:.|](?=\s)|\s+(?-i:(?=[A-Z])))",
     re.I,
 )
-# 正文里引用图的句子（"Figure 3 shows ..." / "Extended Data Fig. 1 presents ..."）不是图注
+# 正文里引用图的句子（"Figure 3 shows ..." / "Extended Data Fig. 1 presents ..."）不是图注。
+# 动词表要覆盖常见写法：大写开头的 "Figure 3 Illustrates ..." 仍可能命中 CAP_RE，
+# 这里兜住；宁可不认一条图注，也不要把正文当图注、把图裁错。
 REF_RE = re.compile(
     r"^\s*(?:Extended\s+Data\s+|Supplementary\s+|Supplemental\s+)?"
     r"(Figure|Fig\.?|Table|Tab\.?)\s*\d+\s+"
-    r"(shows|reports|presents|gives|compares|lists|depicts|summarizes)",
+    r"(shows|reports|presents|gives|compares|lists|depicts|summarizes|illustrates|"
+    r"highlights|provides|contains|outlines|details|describes|explains|demonstrates|"
+    r"visuali[sz]es|surveys|overviews)",
     re.I,
 )
 SECTION_WORDS = re.compile(

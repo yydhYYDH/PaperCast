@@ -114,3 +114,53 @@ def test_match_table_region_ignores_narrow_or_far_boxes():
     # 一条窄竖边（旧 bug 的产物）+ 一张离得很远的表：都不该被选中
     regions = [pymupdf.Rect(102, 132.9, 147, 151.4), pymupdf.Rect(108, 300.0, 504, 400.0)]
     assert pp._match_table_region(regions, cap, page_rect) is None
+
+
+# --------------------------------------------------------------------------- #
+# 图注首行的识别（2026-10-28：MOSS-Image 2610.23374 的 Figure 1 整张没进 figures.json）
+# --------------------------------------------------------------------------- #
+
+@pytest.mark.parametrize("line", [
+    "Figure 1 Complex graphic generation from a concise user request.",   # 无分隔符，编号后直接空格
+    "Figure 3 Pretraining recipe of MOSS-Image.",
+    "Table 2 Benchmark size and target-text length (characters).",
+])
+def test_caption_without_separator_is_recognized(line):
+    """「Figure N 空格 + 大写开头」是合法图注排版 —— 漏了这一支，那张图就整张丢掉。
+
+    实测 2610.23374：PDF 里 Figure 1 的图注写成 "Figure 1 Complex graphic ..."（没有冒号/竖线），
+    CAP_RE 要求分隔符，于是 p2 那张五栏效果对比图既不是 fig 也不是 img，figures.json 里只剩
+    第 18 页一张训练曲线 —— 小红书组图于是拿训练曲线当「效果对比图」。
+    """
+    assert pp.CAP_RE.match(line)
+
+
+@pytest.mark.parametrize("line", [
+    "Figure 1: caption",
+    "Fig. 2 | HPO-wise cross-dataset transfer",
+    "Extended Data Fig. 1 | Overview",
+    "TABLE 3: numbers",
+])
+def test_caption_separator_forms_still_work(line):
+    """原有分隔符写法（冒号 / 句点 / 竖线 / 出版社前缀）不能因为放宽而回归。"""
+    assert pp.CAP_RE.match(line)
+
+
+@pytest.mark.parametrize("line", [
+    "Figure 3 shows the results on three benchmarks.",
+    "Figure 3 illustrates the overall pipeline of our method.",
+    "Figure 4 highlights the effect of each component.",
+    "Table 2 contains the benchmark sizes.",
+])
+def test_reference_sentence_is_not_a_caption(line):
+    """`re.I` 会让 `[A-Z]` 连小写一起匹配 —— 正文句子会被误当图注（2026-11-22 实测）。"""
+    assert pp.CAP_RE.match(line) is None
+
+
+@pytest.mark.parametrize("line", [
+    "Figure 3 Illustrates the overall pipeline of our method.",
+    "Figure 4 Highlights the effect of each component.",
+])
+def test_capitalized_reference_sentence_is_filtered(line):
+    """大写动词仍可能命中 CAP_RE，必须被 REF_RE 兜住（否则图会按正文句子裁）。"""
+    assert pp.REF_RE.match(line)

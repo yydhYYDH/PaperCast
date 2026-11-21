@@ -11,7 +11,7 @@ uvicorn[standard]>=0.30,<1.0
 python-multipart>=0.0.9
 pymupdf>=1.28          # PDF 解析（同时提供 pymupdf4llm 用的底层）
 pymupdf4llm>=1.28      # PDF -> Markdown（会一并拉 onnxruntime / pymupdf_layout）
-httpx>=0.27
+httpx[socks]>=0.27     # [socks] 拉 socksio：会话里带着 ALL_PROXY=socks5:// 时（systemd 用户环境）没有它 httpx 直接 ImportError，/api/hf-daily 全 502（2026-11-06 踩过）
 jinja2>=3.1
 pillow>=10
 python-dotenv>=1.0

@@ -216,6 +216,32 @@ watch(() => [pub.open, pub.channelId], () => {
               </p>
               <p v-for="w in pub.data?.warnings ?? []" :key="w" class="prev-line">{{ w }}</p>
 
+              <!-- 这次运行写过的全部文案变体：投递口径一个渠道只留一份，其余版本只有这里看得到 -->
+              <div v-if="(pub.variants?.length ?? 0) > 1" class="variants">
+                <div class="row spread">
+                  <span class="lbl">选一版文案（这次运行写了 {{ pub.variants?.length }} 版）</span>
+                  <button v-if="pub.variantPicked" class="btn ghost sm" :disabled="pub.busy !== ''" @click="pub.resetEdit()">
+                    回到默认那一份
+                  </button>
+                </div>
+                <div class="var-list">
+                  <button
+                    v-for="v in pub.variants ?? []"
+                    :key="v.variant"
+                    class="var"
+                    type="button"
+                    :class="{ on: (pub.variantPicked || draft.variant) === v.variant }"
+                    :disabled="pub.busy !== ''"
+                    @click="pub.pickVariant(v.variant)"
+                  >
+                    <span class="var-name">{{ v.voiceLabel || v.variant }}</span>
+                    <span class="var-title">{{ v.title }}</span>
+                    <span class="var-meta">{{ v.chars }} 字 · {{ v.variant }}</span>
+                  </button>
+                </div>
+                <p class="panel-sub">换一版只是把那一版的标题/正文/标签填进下面的表单，图还是这一套；发出去之前仍要你确认。</p>
+              </div>
+
               <label class="lbl" for="pub-title">标题</label>
               <input
                 id="pub-title"
@@ -473,6 +499,20 @@ watch(() => [pub.open, pub.channelId], () => {
   font-size: 12.5px; line-height: 1.7; color: var(--tone-amber-fg);
   background: var(--tone-amber-bg); border-radius: var(--radius-sm); padding: 8px 11px;
 }
+
+.variants { display: flex; flex-direction: column; gap: 7px; margin-top: 6px; }
+.var-list { display: grid; gap: 7px; }
+.var {
+  display: grid; gap: 2px; text-align: left; padding: 9px 11px;
+  border: 1px solid var(--hairline); border-radius: var(--radius-sm);
+  background: var(--surface); color: inherit; transition: 0.15s;
+}
+.var:hover:not(:disabled) { border-color: var(--ink-4); }
+.var.on { border-color: var(--ink-2); background: var(--surface-2); }
+.var:disabled { opacity: 0.55; cursor: not-allowed; }
+.var-name { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-4); font-weight: 600; }
+.var-title { font-size: 13.5px; color: var(--ink-1); }
+.var-meta { font-size: 11.5px; color: var(--ink-3); }
 
 .media { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
 .shots { display: flex; gap: 8px; flex-wrap: wrap; }

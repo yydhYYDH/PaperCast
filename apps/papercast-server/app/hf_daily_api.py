@@ -35,12 +35,32 @@ def _fetch(day: Optional[str], sort: str = "") -> list[dict[str, Any]]:
     if day and not sort:
         params.append(f"date={day}")
     url = API + ("?" + "&".join(params) if params else "")
-    resp = httpx.get(url, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
-    resp.raise_for_status()
-    data = resp.json()
-    if not isinstance(data, list):
-        raise RuntimeError(f"HF 返回的不是列表：{type(data).__name__}")
-    return data
+    # 每天 07:30 的定时任务只有这一次抓取机会：早上的网络/代理往往是刚起来、晃一下，
+    # 一次失败就整天没有产出（2026-10-29~11-06 连续 9 天 502 就是这么来的）。
+    # 这里退避重试 3 次；只重试**瞬态**（连接/超时/5xx/408/429/坏 JSON），
+    # 4xx 这种重试也不会变好的直接抛。
+    last: Exception | None = None
+    for attempt in range(3):
+        try:
+            resp = httpx.get(url, headers={"User-Agent": UA}, timeout=30, follow_redirects=True)
+            resp.raise_for_status()
+            data = resp.json()
+            if not isinstance(data, list):
+                raise RuntimeError(f"HF 返回的不是列表：{type(data).__name__}")
+            return data
+        except RuntimeError:
+            raise                                  # 数据形状不对，重试也没用
+        except httpx.HTTPStatusError as exc:
+            code = exc.response.status_code
+            if code < 500 and code not in (408, 429):
+                raise                              # 4xx：重试不会变好
+            last = exc
+        except (httpx.TransportError, ValueError) as exc:   # 连接/超时/代理错、JSON 解析错
+            last = exc
+        if attempt < 2:
+            time.sleep(2 ** attempt)               # 1s、2s
+    assert last is not None
+    raise last
 
 
 def _rows(items: list[dict[str, Any]]) -> list[dict[str, Any]]:

@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import re
 import uuid
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 import httpx
 
 from .config import Settings
+
+
+def _is_private_host(host: str) -> bool:
+    """回环 / 私有 / 链路本地地址（本机网关、局域网推理机）。解析不了就当公网。"""
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return addr.is_private or addr.is_loopback or addr.is_link_local
 
 
 class LLMError(RuntimeError):
@@ -47,6 +58,19 @@ class LLMClient:
         self.settings = settings
         self._session = f"papercast-{uuid.uuid4().hex[:16]}"
 
+    def _client(self) -> httpx.AsyncClient:
+        """本机/内网的 LLM 端点不走环境代理。
+
+        2026-10-28 实测：环境里设了 `all_proxy=socks5://127.0.0.1:7890`，httpx 默认
+        `trust_env=True` 会把它当成所有请求（包括 `http://127.0.0.1:3425` 这个本机网关）
+        的代理，于是每个模型调用都死在 `ImportError: Using SOCKS proxy, but the 'socksio'
+        package is not installed` —— intake 跑完后整个 understand 阶段直接 failed。
+        回环/私有地址一律直连；远端端点仍然尊重环境代理（家里/公司网络要它翻墙）。
+        """
+        host = (urlparse(self.settings.llm_base_url).hostname or "").lower()
+        local = host in ("localhost", "127.0.0.1", "::1") or _is_private_host(host)
+        return httpx.AsyncClient(timeout=self.settings.llm_timeout_sec, trust_env=not local)
+
     @property
     def available(self) -> bool:
         return bool(self.settings.llm_api_key and self.settings.llm_base_url)
@@ -70,7 +94,7 @@ class LLMClient:
 
     async def _blocking(self, url: str, payload: dict[str, Any], headers: dict[str, str]) -> tuple[str, Optional[str]]:
         """非流式请求：返回 (content, finish_reason)。"""
-        async with httpx.AsyncClient(timeout=self.settings.llm_timeout_sec) as cx:
+        async with self._client() as cx:
             resp = await cx.post(url, json=payload, headers=headers)
         if resp.status_code >= 400:
             self._raise_http(resp.status_code, resp.text)
@@ -89,7 +113,7 @@ class LLMClient:
         body = {**payload, "stream": True}
         parts: list[str] = []
         finish: Optional[str] = None
-        async with httpx.AsyncClient(timeout=self.settings.llm_timeout_sec) as cx:
+        async with self._client() as cx:
             async with cx.stream("POST", url, json=body, headers=headers) as resp:
                 if resp.status_code >= 400:
                     raw = (await resp.aread()).decode("utf-8", "replace")

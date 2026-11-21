@@ -23,7 +23,7 @@
 | `install_hf_daily_cron.sh` | Linux cron 方案：写两行 user crontab —— `30 7 * * *` 每天跑 + `@reboot` 开机补跑（都带 `HF_RUN_AFTER=07:30`）；脚本内部有"到点才跑 + 当天打卡"，早于 07:30 的触发会自行跳过。前提是 cron 守护进程在跑且开机自启 |
 | `install_hf_daily_windows_task.sh` | **已停用（2026-10-29 迁到 yydh 的 systemd user timer）**：WSL2 旧式 init 下用 Windows 计划任务 `PaperCast-HF-Daily`（原每天 12:00 调 `wsl.exe`）+ 登录自启 `hf_daily.vbs`。本机已 `--uninstall`；仅在无 systemd 的 WSL2 上才会再用 |
 
-作业可调环境变量：`HF_DAILY_TOP`（默认 5）、`HF_PUBLISH_AT`（排期起点，默认 `18:00`）、`HF_PUBLISH_GAP_MIN`（每篇间隔分钟，默认 15）、`HF_CONCURRENCY`（并发生成数，默认 2）、`HF_RUN_TIMEOUT_SEC`（单篇超时，默认 1800）。
+作业可调环境变量：`HF_DAILY_TOP`（默认 5）、`HF_PUBLISH_AT`（排期起点，默认 `11:00`）、`HF_PUBLISH_GAP_MIN`（每篇间隔分钟，默认 15）、`HF_CONCURRENCY`（并发生成数，默认 2）、`HF_RUN_TIMEOUT_SEC`（单篇超时，默认 1800）。
 
 ## 约定
 

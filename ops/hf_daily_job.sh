@@ -2,7 +2,7 @@
 # HF Daily Papers → 小红书定时发布：每日任务入口。
 #
 # 幂等：先确保 backend/mcp 在跑（start_all.sh 已幂等），再交给 hf_daily_job.py。
-# 每天 12:00 由外部触发器调用；"关机错过、开机补跑"由脚本内部的"到点才跑 + 当天打卡"
+# 每天 07:30 由外部触发器调用；"关机错过、开机补跑"由脚本内部的"到点才跑 + 当天打卡"
 # 保证，所以任何时刻的触发都安全。可用触发器（见 ops/README.md）：
 #   - Windows 计划任务 + 登录自启：ops/install_hf_daily_windows_task.sh（本机实际在用）
 #   - systemd user timer：         ops/install_hf_daily_timer.sh

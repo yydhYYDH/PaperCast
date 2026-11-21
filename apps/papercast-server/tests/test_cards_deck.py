@@ -741,3 +741,77 @@ def test_plan_pages_never_contains_links():
     }
     pages = cd.plan_pages(spec, None, {})
     assert "http" not in json.dumps(pages, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- 首图必须有图
+
+def test_cover_teaser_is_never_blanked_by_later_evidence_page(tmp_path):
+    """2026-10-28 用户打回：首图不放空。
+
+    MOSS-Image 那次（run_f7d283a847ff）封面 teaser 与证据页是同一张图，旧的去重规则
+    「后面还会出现 → 封面不放它」把首图撤了：首图只剩标题 + 副标题，下半页一片空白。
+    新规则：封面保留这张图，后文那张证据页换一张没用过的；换不到就删掉那页。
+    """
+    for n in ("fig-1.png", "fig-2.png", "fig-3.png"):
+        (tmp_path / n).write_bytes(b"\x89PNG\r\n\x1a\n" + n.encode())
+    spec = {"title": "题", "teaser": {"file": "fig-1.png"}, "columns": [[
+        {"kind": "panel", "role": "problem", "title": "难点", "items": ["甲"], "figure": "fig-1.png"},
+    ]]}
+    pages = cd.resolve_cover_teaser(cd.plan_pages(spec, None, {}), tmp_path)
+    assert pages[0]["kind"] == "cover"
+    assert pages[0]["teaser"]["file"] == "fig-1.png"
+    evidence = [p for p in pages if p["kind"] == "figure"]
+    assert len(evidence) == 1
+    assert evidence[0]["figure"]["file"] != "fig-1.png"
+    assert Path(tmp_path / evidence[0]["figure"]["file"]).is_file()
+
+
+def test_cover_teaser_evidence_page_dropped_when_no_spare(tmp_path):
+    """一张备用图都没有时：宁可少一页证据，也不让首图空着。"""
+    (tmp_path / "fig-1.png").write_bytes(b"\x89PNG\r\n\x1a\nfig1")
+    spec = {"title": "题", "teaser": {"file": "fig-1.png"}, "columns": [[
+        {"kind": "panel", "role": "problem", "title": "难点", "items": ["甲"], "figure": "fig-1.png"},
+    ]]}
+    pages = cd.resolve_cover_teaser(cd.plan_pages(spec, None, {}), tmp_path)
+    assert pages[0]["teaser"]["file"] == "fig-1.png"
+    assert not [p for p in pages if p["kind"] == "figure"]
+
+
+def test_cover_teaser_falls_back_to_a_figure_page(tmp_path):
+    """spec 根本没给 teaser 时，从图卡页借一张，而不是交一张没图的首图。"""
+    (tmp_path / "fig-2.png").write_bytes(b"\x89PNG\r\n\x1a\nfig2")
+    spec = {"title": "题", "columns": [[
+        {"kind": "figure", "role": "evidence", "file": "fig-2.png", "number": "2", "caption": "图"},
+    ]]}
+    pages = cd.resolve_cover_teaser(cd.plan_pages(spec, None, {}), tmp_path)
+    assert pages[0]["teaser"]["file"] == "fig-2.png"
+
+
+def test_cover_teaser_missing_file_stays_empty(tmp_path):
+    """一张能用的图都没有时不编造：保持空（原来怎样就怎样）。"""
+    spec = {"title": "题", "teaser": {"file": "nope.png"}, "columns": [[
+        {"kind": "panel", "role": "problem", "title": "难点", "items": ["甲"]},
+    ]]}
+    pages = cd.resolve_cover_teaser(cd.plan_pages(spec, None, {}), tmp_path)
+    assert pages[0]["teaser"] == {}
+
+
+def test_swapped_evidence_page_takes_new_caption_and_number(tmp_path):
+    """换图必须连图注/图号一起换：否则会印出「新图 + 旧图注 + 旧图号」。"""
+    for n in ("fig-1.png", "fig-2.png"):
+        (tmp_path / n).write_bytes(b"\x89PNG\r\n\x1a\n" + n.encode())
+    spec = {
+        "title": "题",
+        "teaser": {"file": "fig-1.png"},
+        "figureNotes": {"fig-2.png": "新图的中文说明"},
+        "columns": [[
+            {"kind": "panel", "role": "problem", "title": "难点", "items": ["甲"], "figure": "fig-1.png"},
+        ]],
+    }
+    notes = {"fig-2.png": "新图的中文说明"}
+    pages = cd.resolve_cover_teaser(cd.plan_pages(spec, None, {}), tmp_path, notes)
+    evidence = [p for p in pages if p["kind"] == "figure"][0]
+    assert evidence["figure"]["file"] == "fig-2.png"
+    assert evidence["figure"]["number"] == "2"
+    assert evidence["title"] == "新图的中文说明"
+    assert evidence["kicker"].endswith("fig-2")

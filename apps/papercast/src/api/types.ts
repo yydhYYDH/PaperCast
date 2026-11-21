@@ -11,6 +11,7 @@ import type {
   PlatformQrcode,
   RunConfig,
   RunDrafts,
+  RunVariants,
   RunImages,
   RunPublishRequest,
   RunPublishResult,
@@ -363,6 +364,8 @@ export interface PipelineApi {
   /* ---------- 作品库直投：不走流水线闸门的那条发布路径 ---------- */
   /** 这次运行的逐渠道待发草稿：真产物 + 真登录态 + 「为什么投不了」 */
   listRunDrafts(runId: string): Promise<RunDrafts>
+  /** 这次运行写过的全部文案变体（同平台多份也列出来，供人挑一版再发） */
+  listRunVariants(runId: string): Promise<RunVariants>
   /** 把作品投到一个渠道：confirmed=false 只落 export/（无副作用），true 才真投递。
    *  形态按渠道默认走（小红书图文、B 站视频），要成片走下面的 publishRunVideo。 */
   publishRunWork(runId: string, body: RunPublishRequest): Promise<RunPublishResult>

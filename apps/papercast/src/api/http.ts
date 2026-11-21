@@ -11,6 +11,7 @@ import type {
   PlatformPublishResult,
   PlatformQrcode,
   RunDrafts,
+  RunVariants,
   RunImages,
   RunPublishRequest,
   RunPublishResult,
@@ -162,6 +163,11 @@ export class HttpPipelineApi implements PipelineApi {
 
   listRunDrafts(runId: string) {
     return this.json<RunDrafts>(`/api/runs/${runId}/drafts`)
+  }
+
+  /** 这次运行写过的全部文案变体（同平台多份也列；只读，不改变投递口径） */
+  listRunVariants(runId: string) {
+    return this.json<RunVariants>(`/api/runs/${runId}/variants`)
   }
 
   publishRunWork(runId: string, body: RunPublishRequest) {

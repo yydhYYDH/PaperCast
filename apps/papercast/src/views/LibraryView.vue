@@ -169,8 +169,12 @@ function shelfStyle(s: { min: number }) {
 
 /** 封面加载失败（后端没导出这张图）时不摆一个破图，退回「这一件没有成图」 */
 const broken = ref<Record<string, boolean>>({})
-function onCoverError(w: Work) { if (w.cover) broken.value = { ...broken.value, [w.cover.id]: true } }
-function coverOk(w: Work) { return !!w.cover?.url && !broken.value[w.cover.id] }
+// key 必须带 run.id：cover.id 只是阶段内的序号（poster-1 / poster-2…），**每条 run 都会重号**。
+// 以前只按 cover.id 记，一件作品的封面加载失败会把所有 run 的同号封面一起判成坏图 ——
+// 整面墙一片「这一件没有成图」，而接口与图片其实都是 200（2026-10-29 实测）。
+function coverKey(w: Work) { return w.cover ? w.run.id + ':' + w.cover.id : '' }
+function onCoverError(w: Work) { const k = coverKey(w); if (k) broken.value = { ...broken.value, [k]: true } }
+function coverOk(w: Work) { const k = coverKey(w); return !!w.cover?.url && !broken.value[k] }
 
 /* ---------------------------------------------------------------- 点开一件 */
 

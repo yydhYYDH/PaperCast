@@ -216,3 +216,36 @@ def test_extract_json_raises_bad_json_with_preview():
     with pytest.raises(llm.LLMError) as ei:
         llm._extract_json('{"spec": {"title": "半截')
     assert ei.value.code == "LLM_BAD_JSON"
+
+
+def test_local_llm_endpoint_bypasses_env_proxy(monkeypatch):
+    """2026-10-28：环境里有 `all_proxy=socks5://…` 时，本机网关的调用全死在
+    `ImportError: Using SOCKS proxy, but the 'socksio' package is not installed`，
+    understand 阶段直接 failed。回环/私有地址必须直连（trust_env=False）。"""
+    import httpx
+
+    from app.config import Settings
+    from app.llm import LLMClient
+
+    seen: dict[str, object] = {}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            seen.clear()
+            seen.update(kwargs)
+
+    # _client() 引用的是 httpx.AsyncClient；换掉它就能直接看 trust_env，
+    # 不用真的建 transport（否则 httpx 构造时就会去读 all_proxy）。
+    monkeypatch.setattr(httpx, "AsyncClient", FakeAsyncClient)
+
+    def trust_env_for(url: str) -> object:
+        s = Settings()
+        s.llm_base_url = url
+        s.llm_api_key = "k"
+        LLMClient(s)._client()
+        return seen.get("trust_env")
+
+    assert trust_env_for("http://127.0.0.1:3425/v1") is False
+    assert trust_env_for("http://localhost:8000/v1") is False
+    assert trust_env_for("http://10.1.2.3:8000/v1") is False
+    assert trust_env_for("https://api.openai.com/v1") is True

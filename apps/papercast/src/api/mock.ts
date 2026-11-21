@@ -192,6 +192,7 @@ import type {
   RunConfig,
   RunDraft,
   RunDrafts,
+  RunVariants,
   RunImageCandidate,
   RunImages,
   RunPublishRequest,
@@ -690,6 +691,32 @@ export class MockPipelineApi implements PipelineApi {
   }
 
   /* ---------- 作品库直投（离线演示：形状与真后端一致，值都是示例） ---------- */
+
+  /** 演示用的「全部文案变体」：形状与真后端一致，值都是示例 */
+  async listRunVariants(runId: string): Promise<RunVariants> {
+    const run = this.runs.find((r) => r.id === runId) ?? this.runs[0]
+    const title = run.title.slice(0, 18)
+    const voices = [
+      ['xhs', '第三方独立视角'],
+      ['xhs-hook', '爆款论文解读'],
+      ['xhs-peer', '同行拆解'],
+      ['xhs-reviewer', '审稿人视角'],
+    ]
+    return {
+      runId: run.id,
+      variants: voices.map(([variant, voiceLabel]) => ({
+        file: `${variant}.md`,
+        variant,
+        platform: 'xhs',
+        voice: variant === 'xhs' ? 'independent' : variant.replace(/^xhs-/, ''),
+        voiceLabel,
+        title: `${title}（${voiceLabel}）`,
+        body: `（演示正文）这是 ${voiceLabel} 那一版，接上真后端后这里读的是 article/${variant}.md。`,
+        tags: ['论文', '科普'],
+        chars: 60,
+      })),
+    }
+  }
 
   /**
    * 演示用的逐渠道草稿：按渠道取该渠道该投的那份文案（与后端 CHANNEL_PLATFORMS 同口径），

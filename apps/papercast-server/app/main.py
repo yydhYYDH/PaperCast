@@ -21,6 +21,7 @@ from . import media_select as media_select_mod
 from . import ops as ops_mod
 from . import platforms as platforms_mod
 from .modules import cards_deck
+from .modules import publish as publish_mod
 from .channels import routes as channels_routes
 from .chat_api import router as chat_router
 from .config_api import router as config_router
@@ -374,6 +375,19 @@ async def platform_logout(channel_id: str) -> dict[str, Any]:
 async def run_drafts(run_id: str) -> dict[str, Any]:
     """这次运行的逐渠道待发草稿：真实物料 + 真实登录态 + 为什么投不了。"""
     return await direct_publish_mod.list_drafts(store, run_id)
+
+
+@app.get("/api/runs/{run_id}/variants")
+async def run_variants(run_id: str) -> dict[str, Any]:
+    """这次运行写过的**全部**文案变体（同平台多份也列出来），给人挑一版再发。
+
+    与 `/drafts` 的区别：drafts 是「这个渠道实际会投的那一份」，同平台的其它变体在投递口径里
+    被丢掉了；这里只读地把它们全列出来（标题/正文/标签/字数），发哪一版由人决定。
+    """
+    if store.get(run_id) is None:
+        raise HTTPException(status_code=404, detail=f"没有这次运行：{run_id}")
+    items = publish_mod.all_variants(store.dir(run_id))
+    return {"runId": run_id, "variants": items}
 
 
 @app.get("/api/runs/{run_id}/images")

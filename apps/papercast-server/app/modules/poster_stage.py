@@ -142,10 +142,16 @@ SPEC_SYSTEM = """你是学术传播的视觉设计编辑。给你一篇论文的
 封面 subtitle **照抄 spec.subtitle**，不要另写一句短的：以前两处定义不一致，
 模型给同一条 run 写出过「方法总结」和「结果总结」两种句子（SpeakerMem 那次）。
 
-封面 teaser 的选择：
-- 封面会**额外嵌入论文标题/作者截图**（titleBlock），所以 `cover.teaser` **不要**再选
-  标题页/摘要截图那类图（通常是 `fig-1`）。选一张方法总览或主结果图，让人一眼看到「做了什么」。
-- `cover.teaser` 用的这张图**不要**在下面的 `columns` 里再出现一次（避免组图里同一张图重复两次）。
+封面 teaser 的选择（**首图必须是「效果」，不是「结构」**）：
+- 第一优先级：**模型自己生成的样例/效果图**（论文里那种「同一个请求下各家输出的对比」
+  「生成结果示例」「定性对比」）。小红书读者划到首图只看一眼，看到作品才知道这篇值不值得点。
+  2026-10-28 用户打回：MOSS-Image 的首图被选成了系统架构图 —— 架构图放第一张，读者看不出发了什么都。
+- 第二优先级：主结果图（榜单/曲线/偏好对比）。
+- **不要**选系统架构图、pipeline 流程图、训练配方图、标题页/摘要截图 —— 这些留给 `columns` 里
+  当「方法/证据」页；架构图当首图是「讲怎么做的」，而首图要「讲做成了什么」。
+- 封面会**额外嵌入论文标题/作者截图**（titleBlock），所以别选标题页那张。
+- `cover.teaser` 用的这张图**不要**在下面的 `columns` 里再出现一次（避免组图里同一张图重复两次）；
+  如果它同时是某页的证据图，就把证据页换成另一张，别把首图让出去。
 
 最终只输出：{"spec": {...}, "cover": {...}}"""
 
@@ -245,8 +251,43 @@ def _available_figures(intake_dir: Path) -> list[dict[str, Any]]:
                 "file": p.name,
                 "caption": (m.get("caption") or "")[:120],
                 "kind": m.get("kind") or m.get("type") or "",
+                # 同尺寸（px）也带下去：模型要靠它判断「这是不是一张竖版效果样例图」
+                "width": int(m.get("width") or 0),
+                "height": int(m.get("height") or 0),
             })
     return out
+
+
+#: 「这是一张生成效果图」的线索词（中英都认）。首图要的是「一眼看到模型画出来什么」，
+#: 而不是「系统怎么搭的」。2026-10-28 用户打回：MOSS-Image 的首图被选成了架构图。
+DEMO_HINT_RE = re.compile(
+    r"(样例|示例|生成结果|效果|定性|可视化|对比图|输出示例|生成样例|案例)"
+    r"|(qualitative|example|sample|case stud|comparison of (?:outputs|results)"
+    r"|generated (?:images?|results?|outputs?)|teaser|visualization)",
+    re.I,
+)
+#: 「这是架构/流程图」的线索词 —— 首图最不想要它（读者第一眼看不懂）。
+DIAGRAM_HINT_RE = re.compile(
+    r"(架构|框架图|流程图|管线|总览|系统概览|pipeline|architecture|overview|framework|schematic)",
+    re.I,
+)
+
+
+def demo_figure_order(figures: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """给封面选图排个序：生成效果/样例图在前，架构流程图在后。
+
+    只改**顺序**不删图：模型仍然自由选，但清单里效果图排前面，选中的概率从「碰运气」
+    变成「默认」。判断依据只有图注与长宽比，不额外调用模型。
+    """
+    def score(f: dict[str, Any]) -> tuple[int, int]:
+        cap = str(f.get("caption") or "")
+        demo = 1 if DEMO_HINT_RE.search(cap) else 0
+        diag = 1 if DIAGRAM_HINT_RE.search(cap) else 0
+        w, h = int(f.get("width") or 0), int(f.get("height") or 0)
+        tall = 1 if (w and h and h / w >= 0.9) else 0      # 竖版/方版更像一栏效果样例
+        return (demo - diag, tall)
+
+    return sorted(figures, key=lambda f: (-score(f)[0], -score(f)[1], str(f.get("file") or "")))
 
 
 def _digest_of(ctx) -> dict[str, Any]:
@@ -350,9 +391,12 @@ def _sanitize(data: dict[str, Any], figures: list[dict[str, Any]], haystack: str
 
 async def _write_spec(ctx, digest: dict[str, Any], figures: list[dict[str, Any]], content: str) -> tuple[dict, dict, dict]:
     """让模型写 spec 与封面 spec；校验不过就带着错误再要一次。"""
+    # 清单按「效果图 → 架构图」排：模型在长清单里更愿意选靠前的（见 demo_figure_order 的说明）。
     fig_lines = "\n".join(
-        f"- {f['file']}" + (f"（{f['kind']}）" if f["kind"] else "") + (f" 原图注：{f['caption']}" if f["caption"] else "")
-        for f in figures
+        f"- {f['file']}" + (f"（{f['kind']}）" if f["kind"] else "")
+        + (f" {int(f['width'])}×{int(f['height'])}" if f.get("width") and f.get("height") else "")
+        + (f" 原图注：{f['caption']}" if f["caption"] else "")
+        for f in demo_figure_order(figures)
     ) or "（这篇论文没有可用原图，请全部用文字块，不要引用图）"
     authors = digest.get("authors") or []
     user = SPEC_USER.format(

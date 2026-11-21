@@ -343,6 +343,31 @@ export interface RunDrafts {
   channels: RunDraft[]
 }
 
+/**
+ * 这次运行写过的**一个**文案变体（`GET /api/runs/:id/variants` 的条目）。
+ *
+ * 与 `RunDraft` 的区别：draft 是「这个渠道实际会投的那一份」，同平台的其它变体在投递口径里
+ * 被丢掉了（`_variant_index` 一个平台只留一份）。这里把四版都列出来，供人挑一版再发。
+ */
+export interface RunVariantItem {
+  /** article/ 下的文件名，如 xhs-hook.md */
+  file: string
+  /** 变体 id（文件名去掉 .md），如 xhs-hook */
+  variant: string
+  platform: string
+  voice: string
+  voiceLabel: string
+  title: string
+  body: string
+  tags: string[]
+  chars: number
+}
+
+export interface RunVariants {
+  runId: string
+  variants: RunVariantItem[]
+}
+
 /** 一张可选的配图（作品库发布面板里手动增删用）：组图 / 文章卡片 / 论文原图 */
 export interface RunImageCandidate {
   /** run 目录内的相对路径，也是 selected.json 里存的值 */

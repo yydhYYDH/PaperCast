@@ -16,7 +16,7 @@ import { defineStore } from 'pinia'
 import { api } from '../api'
 import { useRunsStore } from './runs'
 import { useUiStore } from './ui'
-import type { RunDraft, RunDrafts, RunImages, RunPublishResult } from '../types'
+import type { RunDraft, RunDrafts, RunImages, RunPublishResult, RunVariantItem } from '../types'
 
 /** 一个渠道上界面改过的字段；只送非空项，后端没收到就用自己的那份 */
 export interface DraftEdit {
@@ -87,6 +87,10 @@ export const usePublishStore = defineStore('publish', {
     imagesSaving: false,
     /** 存图出错时的原话 */
     imagesError: '',
+    /** 这条运行写过的**全部**文案变体（同平台多份也列；只读，切一版只是把文案填进表单） */
+    variants: null as RunVariantItem[] | null,
+    /** 当前表单里的文案是从哪一版变体带过来的（'' = 后端默认那一份） */
+    variantPicked: '',
   }),
 
   getters: {
@@ -127,9 +131,13 @@ export const usePublishStore = defineStore('publish', {
       this.channelId = channelId
       this.result = null
       this.error = ''
-      if (this._loadedFor !== runId) this.data = null   // 换了一条运行才清掉旧的
+      if (this._loadedFor !== runId) {
+        this.data = null   // 换了一条运行才清掉旧的
+        this.variants = null
+        this.variantPicked = ''
+      }
       this.images = null
-      await Promise.all([this.load(), this.loadImages()])
+      await Promise.all([this.load(), this.loadImages(), this.loadVariants()])
     },
 
     close() {
@@ -171,6 +179,35 @@ export const usePublishStore = defineStore('publish', {
       this.result = null
     },
 
+    /** 读这条运行的全部文案变体（只读、不探测渠道，很快；失败就静默留空） */
+    async loadVariants() {
+      const runId = this.runId
+      if (!runId) return
+      try {
+        const res = await api.listRunVariants(runId)
+        if (this.runId !== runId) return          // 切了 run：旧响应不许覆盖新的
+        this.variants = res.variants
+      } catch {
+        if (this.runId === runId) this.variants = null
+      }
+    },
+
+    /**
+     * 换一版文案：把那一版的标题/正文/标签填进表单（走 edits，不覆盖后端拣的那份）。
+     *
+     * 为什么要这个：投递口径「一个渠道一份」，同平台的 xhs-hook / xhs-peer / xhs-reviewer
+     * 在界面里根本看不到（2026-10-29 用户要四版都看才发现）。切一版 = 换表单，发出去的
+     * 仍是同一件作品、同一套图，只是文案换成选中的那一版。
+     */
+    pickVariant(variant: string) {
+      const d = pickDraft(this.data, this.channelId)
+      const v = (this.variants ?? []).find((x) => x.variant === variant)
+      if (!d || !v) return
+      this.variantPicked = variant
+      this.edits[d.channelId] = { ...(this.edits[d.channelId] ?? {}),
+        title: v.title, content: v.body, tags: v.tags.join(' ') }
+    },
+
     /** 改文案：只存起来，发出时一起带上（改动是否合规由后端再判一次） */
     edit(field: 'title' | 'content' | 'tags', value: string) {
       const d = pickDraft(this.data, this.channelId)
@@ -182,6 +219,7 @@ export const usePublishStore = defineStore('publish', {
     resetEdit() {
       const d = pickDraft(this.data, this.channelId)
       if (d) delete this.edits[d.channelId]
+      this.variantPicked = ''
     },
 
     /** 读可选配图与当前选择。与草稿分开读（这个不探测渠道，很快）。 */

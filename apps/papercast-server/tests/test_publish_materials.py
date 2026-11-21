@@ -701,3 +701,23 @@ def test_xhs_publish_keeps_paths_untouched_without_mapping(tmp_path):
 
     assert delivery.status == "published"
     assert sent["body"]["video"] == str(video)
+
+
+def test_all_variants_lists_every_same_platform_variant(tmp_path):
+    """四版小红书文案都要能列出来 —— 投递口径只保留一份，界面就只剩一版（2026-10-29）。"""
+    from app.modules.publish import all_variants
+
+    art = tmp_path / "article"
+    art.mkdir()
+    for name, title in (("xhs.md", "独立视角标题"), ("xhs-hook.md", "爆款标题"),
+                        ("xhs-peer.md", "同行标题"), ("xhs-reviewer.md", "审稿标题")):
+        (art / name).write_text(
+            f"# 小红书图文帖：{title}\n\n## 推荐标题\n1. {title}\n\n推荐标题：{title}\n\n"
+            f"## 正文\n正文{title}\n\n## 标签\n#甲 #乙\n", encoding="utf-8")
+
+    items = all_variants(tmp_path)
+    assert {i["variant"] for i in items} == {"xhs", "xhs-hook", "xhs-peer", "xhs-reviewer"}
+    assert items[0]["variant"] == "xhs"          # 渠道默认那份排第一（界面高亮的就是它）
+    assert all(i["platform"] == "xhs" for i in items)
+    assert {i["title"] for i in items} == {"独立视角标题", "爆款标题", "同行标题", "审稿标题"}
+    assert all(i["body"].startswith("正文") for i in items)

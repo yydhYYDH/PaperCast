@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import copy
 import html as html_mod
 import json
 import os
@@ -57,7 +58,11 @@ FIG_FILE_RE = re.compile(r"^fig-\d+\.[a-z]+$", re.I)
 #: 副标题能放 4 行 ≈ 130 字，够写完整一句「痛点→方法→结果」。
 #: 用 16:9 而不是 21:9：论文原图实测比例 1.27–2.18（fig-4 是 2.18，fig-1/2/3 只有 1.4），
 #: 21:9 会把 1.4 的架构图压成一条看不清的窄带。
+#: 2026-10-28 起竖向图（高宽比 > 1.05）改用 4:5：窄带会把论文里那种「一栏效果样例」的竖图
+#: （MOSS-Image 的 koala 信息图，0.62）压成看不清的小条 —— 首图想要的是「一眼看到效果」。
 COVER_FIG_RATIO = "16x9"
+COVER_FIG_RATIO_TALL = "4x5"
+TALL_RATIO_THRESHOLD = 1.05
 
 # 字号 → 每行能放多少个「汉字宽度单位」（西文/数字按 ASCII_EM 计，见 units）。
 # 依据：画布 1080、内容左右各留 88px → 可用 904px；h-display 112px、h-xl 88px、h-md 56px。
@@ -965,6 +970,104 @@ def pick_figure_pages(digest: dict[str, Any], figures_dir: Path | str, *,
     return out
 
 
+def _swap_figure(page: dict[str, Any], old: str, new: str,
+                 notes: Optional[dict[str, str]] = None) -> None:
+    """把图卡页上的 old 换成 new（就地改，保持页序不乱）。
+
+    图注/图号必须跟着换：渲染时用的是 `page["title"]` 与 `figure.number`，
+    只改 `file` 会印出「新图 + 旧图注 + 旧图号」（2026-11-22 review 发现）。
+    新图的说明取 `notes`（spec.figureNotes / digest caption）；没有就清空，不沿用旧图的。
+    """
+    fig = page.get("figure")
+    if isinstance(fig, dict) and Path(str(fig.get("file") or "")).name == old:
+        fig["file"] = new
+        fig["number"] = _figure_no({"file": new})
+    stem = Path(old).stem
+    if str(page.get("kicker") or "").endswith(stem):
+        page["kicker"] = f"证据 · {Path(new).stem}"
+    page["title"] = str((notes or {}).get(new) or "").strip()
+
+
+def resolve_cover_teaser(pages: list[dict[str, Any]], figures_dir: Path | str,
+                         notes: Optional[dict[str, str]] = None) -> dict[str, Any]:
+    """定下封面 teaser：**绝不为了去重把首图空出来**。
+
+    2026-10-28 用户打回的真 bug（run_f7d283a847ff，MOSS-Image）：封面的 teaser 和后文
+    那张证据页用的是同一张原图，旧的去重规则「同一张图后面还会出现 → 封面不放它」于是把
+    首图那张图撤了 —— 首图只剩大标题 + 副标题，下半页一大片空白。小红书首图恰恰最该有图。
+
+    新规则（按优先级）：
+      1. teaser 文件存在 → **就用它**；功过由后面的证据页让位（换一张没用过的图，
+         找不到就删掉那页）。封面有图，永远优先于「同一张图不出现两次」。
+      2. teaser 文件不存在/没给 → 挑一张没被别的页用过的原图（优先 fig-*）。
+      3. 一张能用的图都没有 → 保持空（原样，不编造）。
+
+    返回改过的 pages（深拷贝，纯函数、不碰文件写）。
+    """
+    pages = copy.deepcopy(pages)
+    if not pages or pages[0].get("kind") != "cover":
+        return pages
+    cover = pages[0]
+    root = Path(figures_dir)
+    teaser = dict(cover.get("teaser") or {})
+    name = Path(str(teaser.get("file") or "")).name
+    if name and _fig_src({"file": name}, root) is None:
+        name = ""
+    if not name:
+        # 退路：从图卡页里借一张（优先 fig-*），别让首图空着
+        for pg in pages[1:]:
+            cand = Path(str((pg.get("figure") or {}).get("file") or "")).name
+            if pg.get("kind") == "figure" and cand and _fig_src({"file": cand}, root):
+                name = cand
+                break
+    if not name:
+        cover["teaser"] = {}
+        return pages
+    cover["teaser"] = {**teaser, "file": name}
+
+    # 后文的证据页若与封面撞图：换一张没用过的；换不到就删掉那一页。
+    in_use = {Path(str((pg.get("figure") or {}).get("file") or "")).name
+              for pg in pages[1:] if pg.get("kind") == "figure"}
+    # 候选要过滤：太小（logo/装饰）的图换上去只会更糟；标题页截图之类同理。
+    spare = [n for n in _image_names(root)
+             if n not in in_use and n != name and not _too_small(root / n)]
+    out: list[dict[str, Any]] = [cover]
+    for pg in pages[1:]:
+        if pg.get("kind") == "figure" and Path(str((pg.get("figure") or {}).get("file") or "")).name == name:
+            if spare:
+                new = spare.pop(0)
+                _swap_figure(pg, name, new, notes)
+            else:
+                continue
+        out.append(pg)
+    return out
+
+
+def _image_names(root: Path) -> list[str]:
+    """图片目录里的候选原图（fig-* 优先，其次其它位图），按名字排序保证可复现。"""
+    if not root.is_dir():
+        return []
+    names = [p.name for p in root.iterdir()
+             if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")]
+    return sorted(names, key=lambda n: (0 if n.startswith("fig-") else 1, n))
+
+
+def _caption_notes(spec: dict[str, Any], digest: dict[str, Any]) -> dict[str, str]:
+    """图文件名 → 给人看的中文说明（换图时要用它，别把旧图注留在新图上）。"""
+    notes = {Path(str(k)).name: str(v).strip()
+             for k, v in (spec.get("figureNotes") or {}).items() if str(v).strip()}
+    for entry in (digest.get("figures") or []):
+        if not isinstance(entry, dict):
+            continue
+        name = _fig_name(entry)
+        cap = str(entry.get("caption") or "").strip()
+        if not name or not cap or name in notes:
+            continue
+        bare = _CAPTION_PREFIX_RE.sub("", cap).strip()
+        notes[name] = fit_caption(bare, "md", max_lines=3) or bare or cap
+    return notes
+
+
 def _too_small(path: Path, min_px: int = MIN_FIG_PX) -> bool:
     """图太小就别放大。读不到尺寸不算太小（宁可放过，别因为 PIL 缺依赖就丢图）。"""
     try:
@@ -1225,12 +1328,10 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
     de_selfref_hits = 0
     sections: list[str] = []
     n = len(pages)
-    # 封面 teaser 的去重底线：如果同一张图在后面的「证据」页还会出现，封面就不再放它 ——
-    # 否则组图里同一张图重复两次（2026-10-22 用户打回：首图与第 9 页都是 fig-1）。
-    later_figs = {
-        Path(str(pg.get("figure", {}).get("file") or "")).name
-        for pg in pages if pg.get("kind") == "figure"
-    }
+    # 封面 teaser：这里**不再做重复剔除**。以前「同一张图后面还会出现 → 封面不放它」会把
+    # 首图直接空出来（2026-10-28 用户打回，MOSS-Image 首图只剩标题+副标题）。去重改由
+    # plan_pages 之后的 resolve_cover_teaser 处理：封面保留，后文让位。
+
     for i, pg in enumerate(pages, start=1):
         pid = f"xhs-{i:02d}"
         strip = [f"{i:02d} / {n:02d}", "—", brand]
@@ -1254,10 +1355,13 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
             # 嵌了头部截图就腾地方：teaser 从 16:9 收到 21:9，且不再放 chips 行。
             ratio = "21x9" if tb_html else COVER_FIG_RATIO
             teaser_name = Path(str((pg.get("teaser") or {}).get("file") or "")).name
-            # 与后面的证据页重复的图，封面不再放（宁可封面少一张图，也不要组图里同一张出现两次）
-            if teaser_name and teaser_name in later_figs:
-                teaser_name = ""
+            # 首图不放空：撞图已由 resolve_cover_teaser 在 plan 阶段解决，这里只认文件是否存在。
             src = _fig_src(pg.get("teaser") or {}, figures_dir) if teaser_name else None
+            if src and not tb_html:
+                # 竖图（效果样例那种一栏竖图）用 4:5 画框，16:9 会把它压成看不清的窄带。
+                asp = _img_aspect(src)
+                if asp and asp[1] / asp[0] > TALL_RATIO_THRESHOLD:
+                    ratio = COVER_FIG_RATIO_TALL
             if src:
                 rel = _copy_asset(src, assets_dir)
                 used += 1
@@ -1409,6 +1513,8 @@ def build(spec: dict[str, Any], cover: Optional[dict[str, Any]], digest: dict[st
             used.add(Path(str(blk.get("file") or "")).name)
     extra = pick_figure_pages(digest, figs, exclude=used, limit=max_figures) if max_figures else []
     pages = plan_pages(spec, cover, digest, max_items=max_items, extra_figures=extra)
+    # 首图必须有图：撞图时让后文让位，而不是把封面那张撤掉（见 resolve_cover_teaser）。
+    pages = resolve_cover_teaser(pages, figs, _caption_notes(spec, digest))
     if keep_pages:
         pages = pages[:keep_pages]
     info = build_html(pages, figs, out_dir, theme=theme,

@@ -890,3 +890,41 @@ async def run_publish(ctx: StageContext) -> None:
         first_error = next((d.error for d in deliveries.values() if d.error), None) or {}
         ctx.check("发布结果", "fail", str(first_error.get("message", ""))[:120])
         ctx.log("warn", "M3 未发出：按设计失败不静默重试，素材包在 publish/<渠道>/export/，请人工处理")
+
+
+def all_variants(run_dir: Path) -> list[dict[str, Any]]:
+    """列出这次运行写过的**全部**文案变体（同平台多份也都要），供人挑一版再发。
+
+    为什么需要它：投递口径 `_variant_index()` 是「一个渠道一份」，同平台的
+    xhs-hook.md / xhs-peer.md / xhs-reviewer.md 会被直接丢掉 —— 界面与发布都只看得到
+    xhs.md（2026-10-29 用户要四版都看，才发现根本没有入口）。这里只读，不改投递口径。
+    """
+    article_dir = Path(run_dir) / "article"
+    out: list[dict[str, Any]] = []
+    if not article_dir.is_dir():
+        return out
+    for path in sorted(article_dir.glob("*.md")):
+        try:
+            parsed = styles.parse_variant(path.stem)
+            if not parsed:
+                continue
+            platform, voice = parsed
+            title, body, tags = _read_variant(path, platform)
+        except (OSError, UnicodeDecodeError, ValueError):
+            continue                       # 单份坏文件不该让整个接口 500
+        if not (title.strip() and body.strip()):
+            continue
+        out.append({
+            "file": path.name,
+            "variant": path.stem,
+            "platform": platform,
+            "voice": voice,
+            "voiceLabel": (styles.voice_spec(voice).label if voice else ""),
+            "title": title,
+            "body": body,
+            "tags": tags,
+            "chars": len(body),
+        })
+    # 渠道默认那一份（xhs.md）排第一：界面上高亮的就是它，别让用户以为 xhs-hook 才是默认。
+    out.sort(key=lambda i: (0 if i["variant"] == i["platform"] else 1, i["file"]))
+    return out
