@@ -10,6 +10,10 @@
 随后用**只读**方式从本机 xiaohongshu-mcp 抓每篇的点赞 / 收藏 / 评论 / 分享，
 计算评分与互动的相关性（Pearson / Spearman / 置换检验 / 年龄校正），输出表格与报告。
 
+`factors.py` 是第二层：评分与互动不相关之后，继续做 **factor mining**——抽 65 个可测因子
+（标题/正文/封面视觉/LLM 评分/论文热度/发布时机），按 9 组假设做族内 BH-FDR、max-stat 置换、
+多结果一致性检验和 LOOCV，回答「那到底是什么在影响互动」。
+
 > 只读：`GET /api/v1/user/me` + `POST /api/v1/feeds/detail`。
 > **不发布、不排期、不点赞、不评论。** 每篇详情会真开一次浏览器，脚本默认按 22 秒/篇节流
 > （MCP 预算 30 会话 / 10 分钟，见 `docs/xhs-account-safety.md`）。
@@ -23,7 +27,8 @@ ops/xhs_eval/
 ├── judges.py        # 两个评审 Agent 的 prompt、图片预处理、加权
 ├── evaluate.py      # 收集历史帖子 → 跑评审 → var/eval/<tag>/scores.json
 ├── metrics.py       # 只读抓小红书互动 → var/eval/<tag>/metrics.json
-└── report.py        # 合并评分与互动 → report.md / table.csv / scatter.svg
+├── report.py        # 合并评分与互动 → report.md / table.csv / scatter.svg
+└── factors.py       # 互动 factor mining → factors.md / features.csv / factors.json
 ```
 
 输入（只读）：
@@ -42,6 +47,10 @@ ops/xhs_eval/
 | `report.md` | 中文报告（方法、总览、相关性、明细、局限） |
 | `scatter.svg` | 综合分 vs 点赞 / 收藏两张散点图 |
 | `correlation.json` | 机器可读的相关性结果 |
+| `factors.md` | factor mining 报告（假设、族检验、稳健性、结论） |
+| `features.csv` | 38 篇 × 65 个因子的明细表 |
+| `factor_correlations.csv` | 每因子 × 4 结果变量的 ρ / p / BH q |
+| `factors.json` | factor mining 的机器可读结果 |
 
 ## 用法
 
@@ -57,6 +66,11 @@ python3 ops/xhs_eval/metrics.py --pace 22 --days 30
 
 # 3) 汇总 + 相关性 + 报告
 python3 ops/xhs_eval/report.py
+
+# 4) factor mining（假设 + 验证；论文热度默认读 var/eval/<tag>/hf_meta.json 缓存）
+python3 ops/xhs_eval/factors.py --out var/eval/xhs-20261204
+# 可选：重新拉论文热度缓存（只读本机后端 /api/hf-daily）
+python3 ops/xhs_eval/factors.py --refresh-hf
 ```
 
 只想试一两篇：
@@ -65,6 +79,50 @@ python3 ops/xhs_eval/report.py
 python3 ops/xhs_eval/evaluate.py --limit 2
 python3 ops/xhs_eval/metrics.py --limit 2 --pace 22
 ```
+
+## Factor mining（factors.py）
+
+回答的问题不是「评分准不准」，而是「既然评分和互动不相关，那互动到底由什么决定」。
+
+### 9 组假设
+
+| 假设 | 内容 |
+| --- | --- |
+| H1 曝光主导 | 赞/藏同源；互动由平台分发曝光决定 |
+| H2 LLM 评分 | 文字/图片评分越高互动越高 |
+| H3 选题 | agent/基准/视频/视觉/LLM 互动不同 |
+| H3b 内容类型 | 方法/分析 vs 基准/系统（人工标注，探索） |
+| H4 标题 | 数字/问号/反差/长度影响点击 |
+| H5 正文结构 | 句子短/数字多/英文多更吃香 |
+| H6 封面视觉 | 更亮/更花/更精致点击更高 |
+| H7 论文热度 | HF upvotes / 有代码 / freshness 带动互动 |
+| H8 发布时机 | 时段/星期/账号阶段影响曝光 |
+| H9 可预测性 | 这些因子能不能预测互动（LOOCV） |
+
+### 验证方法
+
+- 每因子 × 4 个结果变量（点赞、收藏、赞+藏、收藏占比）算 Spearman ρ；
+- **族内 BH-FDR** 控制多重比较；
+- **族内 max-stat 置换**：随机打乱结果变量，看「一族里最强的 |ρ|」是否超出随机水平；
+- **多结果一致性**：同一因子是否在多个结果上方向一致（Σρ²，整行置换）；
+- **LOOCV**：这些因子对「没见过的新帖」有没有预测力；
+- **稳健性**：bootstrap、逐点删除、去掉 Top3/Bottom3、winsorize、偏相关（长度/选题/年龄/封面/类型/HF 热度）。
+
+### 结论（2026-12-04，n=38）
+
+- 点赞与收藏几乎是同一个信号（r=0.94、ρ=0.91），互动高度过度离散（方差/均值=20×），
+  **第一因子是平台分发曝光**，不在我们数据里；
+- 65 个因子里最强的单因子是「正文句子数 → 收藏」（ρ=-0.47），全因子 max-stat p=0.14；
+  按 H5 族内看 p=0.026，控制长度/选题/年龄后仍 ρ≈-0.41，方法类内部 ρ≈-0.57，去离群点也稳；
+  但多结果一致性 max-stat p=0.059，**只能算 suggestive 的工作假设**；
+- 评分/标题/封面/论文热度/时机：都测不到；HF 论文热度甚至略负（ρ≈-0.19，p≈0.26）；
+- 全因子岭回归 LOOCV R² 为负：拿这些因子预测互动不如猜均值。
+
+### 只读与数据来源
+
+- 互动数据来自 `metrics.json`（MCP 只读抓取，未发布/未排期/未互动）；
+- 论文热度来自本机 papercast-server 的 `/api/hf-daily?date=`，缓存到 `var/eval/<tag>/hf_meta.json`；
+- 不碰 `var/runs` 以外的发布链路，不调用任何写接口。
 
 ## 模型配置
 
