@@ -135,7 +135,7 @@ SPEC_SYSTEM = """你是学术传播的视觉设计编辑。给你一篇论文的
 另外再输出一份**封面** spec（同一内容，版式更少更醒目，供视频封面用）：
 {"cover": {"layout": "cover", "kicker": "...", "title": "论文英文标题的中文直译（最多 2 行，见下）",
            "subtitle": "与 spec.subtitle 完全相同的那一句（60-130 字，见第 5 条）",
-           "chips": ["a", "b", "c"], "teaser": {"file": "fig-1.png"}, "footer": "..."}}
+           "chips": ["a", "b", "c"], "teaser": {"file": "fig-1.png", "crop": "none"}, "footer": "..."}}
 
 封面 title **不是**自创结论/钩子，而是**论文英文标题的忠实中文翻译**：
 - 以 digest.title 的英文原名为准，保留方法名/缩写（JeVLM、System 1.5 这类不要翻掉）；
@@ -156,6 +156,13 @@ SPEC_SYSTEM = """你是学术传播的视觉设计编辑。给你一篇论文的
 - 封面会**额外嵌入论文标题/作者截图**（titleBlock），所以别选标题页那张。
 - `cover.teaser` 用的这张图**不要**在下面的 `columns` 里再出现一次（避免组图里同一张图重复两次）；
   如果它同时是某页的证据图，就把证据页换成另一张，别把首图让出去。
+
+**封面 teaser 的裁切（`crop`）**：你只判断策略，不给像素坐标。
+- 先看原图尺寸与图注：宽高比 > 2.6，且图注是「多 panel / 对比 / 样例 / 左右两栏」→ `left_right`
+  （左问题、右结果各裁一块再拼）；单张宽图/曲线/架构图 → `none`；只有一侧有关键信息 →
+  `left` / `right`；窄图或竖图 → `none`。
+- 拿不准就 `none`；默认不裁，宁可整图也不要把图裁坏。
+- `crop` 只影响封面 teaser，不影响正文图卡页。
 
 最终只输出：{"spec": {...}, "cover": {...}}"""
 
@@ -190,6 +197,45 @@ PRESET_PLATFORM: dict[str, str] = {
 }
 
 NUM_RE = re.compile(r"\d+(?:\.\d+)?")
+
+#: 封面 teaser 的裁切策略 → 归一化面板。LLM 只判断「要不要裁、往哪裁」，
+#: 具体像素由这里按比例给，避免它瞎编坐标。
+TEASER_CROPS: dict[str, list[list[float]]] = {
+    "left_right": [[0.0, 0.0, 0.4, 1.0], [0.6, 0.0, 1.0, 1.0]],
+    "left": [[0.0, 0.0, 0.58, 1.0]],
+    "right": [[0.42, 0.0, 1.0, 1.0]],
+    "center": [[0.2, 0.0, 0.8, 1.0]],
+}
+
+
+def _apply_teaser_crop(cover: dict[str, Any], figures: list[dict[str, Any]] | None = None) -> None:
+    """把 LLM 给的 crop 策略换成 cards_deck 认的 panels；none/未知就保持整图。
+
+    LLM 只看得到尺寸和图注，保守时容易一律 none。这里补一道兜底：
+    宽高比 >3 且图注带对比/样例/多 panel 关键词的，自动 left_right；
+    仍然只影响封面 teaser，不影响正文图卡页。
+    """
+    teaser = cover.get("teaser")
+    if not isinstance(teaser, dict):
+        return
+    crop = str(teaser.pop("crop", "") or "").strip().lower().replace("-", "_")
+    panels = TEASER_CROPS.get(crop)
+    if panels:
+        teaser["panels"] = [list(p) for p in panels]
+        return
+    if crop not in ("", "none", "no", "whole", "full"):
+        return
+    # 兜底：LLM 判断为 none，但图本身是超宽多 panel 对比图
+    name = Path(str(teaser.get("file") or "")).name
+    fig = next((f for f in (figures or []) if Path(str(f.get("file") or "")).name == name), None)
+    if not fig or not fig.get("width") or not fig.get("height"):
+        return
+    ratio = float(fig["width"]) / max(1.0, float(fig["height"]))
+    cap = str(fig.get("caption") or "").lower()
+    if ratio > 3.0 and any(k in cap for k in (
+        "comparison", "qualitative", "example", "panel", "left", "right", " vs ", "对比", "样例", "多图",
+    )):
+        teaser["panels"] = [list(p) for p in TEASER_CROPS["left_right"]]
 
 
 def _numbers(text: str) -> list[str]:
@@ -439,6 +485,7 @@ async def _write_spec(ctx, digest: dict[str, Any], figures: list[dict[str, Any]]
                 if isinstance(t, dict) and Path(str(t.get("file") or "")).name not in {f["file"] for f in figures}:
                     cover.pop("teaser", None)
                 cover.setdefault("footer", spec.get("footer") or "")
+                _apply_teaser_crop(cover, figures)
             return spec, cover, stats
         except Exception as e:  # 校验失败：带上原因重来一次
             last_err = f"{type(e).__name__}: {e}"

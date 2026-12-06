@@ -61,6 +61,15 @@
 判据是标题字号（`h1_pct ≥ 4%`），起点不能太高 —— 旧版从 2.6 起会把中文标题挤成**一个字一行**。
 主视觉位（`.art`）就是路线 C 的 AI 生图落点：把 `fig-1.png` 换成千问出的 hero 即可。
 
+组图封面（guizang 版式）另有两条规则：
+
+- **titleBlock**：intake 从 PDF 第 1 页裁「标题 + 作者 + 单位」，只保留截图本身，不加边框/内边距；
+  作者或单位特别长时（标题外 ≥5 行、≥180 字或总高超过标题 3 倍），自动退化为**只裁标题**，
+  避免一块巨大的作者列表把封面撑穿。
+- **teaser 裁切**：LLM 只判断 `crop` 策略（`none / left_right / left / right / center`），
+  不编像素坐标；`left_right` 会把左右两块裁出来横向拼。LLM 保守选 `none` 时，渲染端对
+  宽高比 >3 且图注带 comparison/qualitative/panel 等关键词的图自动兜底为 `left_right`。
+
 ### 落到 run 目录的哪里
 
 ```
@@ -221,6 +230,7 @@ cd apps/papercast-server
 | `role` | `problem` → `method` → `evidence` → `result` → `detail`，`plan_pages` 按它**稳定排序**（没声明的沿用前一个块的 role；一个都没声明就完全不排序，老 spec 版面不动）。否则训练/消融这类细节会排到结果之后，读起来像「先讲完再补图」 |
 | `figure` / `figureCaption` | 声明**哪个 panel 的哪组要点由这张原图证明**，图卡页**紧跟在该 panel 之后**。没被任何 panel 认领的原图进「更多证据」附录（kicker 写明是补充材料，不冒充论证的一环）。允许与封面 teaser 用同一张，但两个论点不能抢同一张 |
 | `teaser.panels` | 封面主图可选：按 0–1 归一化或像素坐标裁出多个 panel 再横向拼起来。超宽多 panel 图整张塞封面会缩成看不清的窄带；不填就沿用整图，不会阻塞出图 |
+| `teaser.crop` | LLM 给的裁切策略：`none` / `left_right` / `left` / `right` / `center`；由 `_apply_teaser_crop()` 换成 `panels`，不直接写像素 |
 | `items` | 每个 panel 写 4 条（3 条会让页面下半页空；最多 4 条，超出会被自检砍） |
 | `figureNotes` | `{文件名: 一句中文说明}`，**清单里每张图都要给**。图注原文是从 PDF 抽的英文，直接印在卡片上等于让读者看外语 —— 早先实测印出过「Memory-path and hierarchy ablations. Labels show accuracy…」这种截断英文，而图里还烤着一份同样的英文（见下） |
 | `figureTakeaways` | `{文件名: [2-3 条短说明]}`，图卡页在图注下补「怎么读这张图 / 它支撑什么」，解决纯图页只有一行图注、下半页空白的问题 |

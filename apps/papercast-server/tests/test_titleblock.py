@@ -71,3 +71,27 @@ def test_attach_titleblock_only_when_present(tmp_path: Path) -> None:
     (intake / "images" / poster_stage.TITLEBLOCK_NAME).write_bytes(b"x")
     cover = poster_stage.attach_titleblock({}, intake)
     assert cover["titleBlock"] == {"file": poster_stage.TITLEBLOCK_NAME}
+
+
+def test_long_author_and_affiliation_block_falls_back_to_title_only(tmp_path: Path) -> None:
+    pdf = tmp_path / "long.pdf"
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((90, 100), "A Very Long Paper Title About Video", fontsize=18)
+    y = 125
+    for i in range(5):
+        page.insert_text((90, y), f"Author Name {i+1}, Another Author {i+1}", fontsize=8)
+        y += 11
+    for i in range(5):
+        page.insert_text((90, y), f"Department of Very Long Affiliation {i+1}, University {i+1}", fontsize=8)
+        y += 11
+    page.insert_text((90, y + 20), "Abstract", fontsize=10)
+    page.insert_text((90, y + 36), "We study the body text of the abstract here.", fontsize=10)
+    doc.save(str(pdf))
+
+    out = tmp_path / "titleblock.png"
+    tb = titleblock.crop_titleblock(pdf, out)
+    assert tb is not None
+    assert tb["title_only"] is True
+    # 下边界停在标题下方，作者/单位行不进入截图
+    assert tb["bbox"][3] < 125

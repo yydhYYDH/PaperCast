@@ -96,3 +96,24 @@ def test_figure_takeaways_are_planned_and_prompted():
     fig = [p for p in pages if p.get("kind") == "figure"][0]
     assert fig["takeaways"] == ["怎么读这条曲线", "它支撑了哪个结论"]
     assert "figureTakeaways" in poster_stage.SPEC_SYSTEM
+
+
+def test_teaser_crop_strategy_maps_to_panels():
+    from app.modules import poster_stage
+
+    cover = {"teaser": {"file": "fig-4.png", "crop": "left-right"}}
+    poster_stage._apply_teaser_crop(cover)
+    assert cover["teaser"]["panels"] == [[0.0, 0.0, 0.4, 1.0], [0.6, 0.0, 1.0, 1.0]]
+    cover2 = {"teaser": {"file": "fig-4.png", "crop": "none"}}
+    poster_stage._apply_teaser_crop(cover2)
+    assert "panels" not in cover2["teaser"]
+    assert "left_right" in poster_stage.SPEC_SYSTEM
+
+
+def test_teaser_crop_falls_back_for_wide_comparison():
+    from app.modules import poster_stage
+
+    figs = [{"file": "fig-4.png", "width": 1836, "height": 454, "caption": "Qualitative comparison"}]
+    cover = {"teaser": {"file": "fig-4.png", "crop": "none"}}
+    poster_stage._apply_teaser_crop(cover, figs)
+    assert cover["teaser"]["panels"] == [[0.0, 0.0, 0.4, 1.0], [0.6, 0.0, 1.0, 1.0]]

@@ -180,6 +180,19 @@ def crop_titleblock(pdf_path: Path, out_png: Path, *, dpi: int = 340,
         block, limit_top = find_titleblock_rows(page)
         if not block:
             return None
+        # 作者/单位特别长时，只留标题：标题字号最大，作者/单位行通常更多、更长。
+        # 触发条件（任一）：标题之外 ≥5 行、正文 ≥180 字、总高超过标题高 3 倍。
+        title_only = False
+        max_size = max(r["size"] for r in block)
+        title_rows = [r for r in block if r["size"] >= max_size * _TITLE_SIZE_RATIO]
+        if title_rows and len(title_rows) < len(block):
+            extra = [r for r in block if r not in title_rows]
+            title_h = max(r["y1"] for r in title_rows) - min(r["y0"] for r in title_rows)
+            block_h = max(r["y1"] for r in block) - min(r["y0"] for r in block)
+            if len(extra) >= 5 or sum(len(r["text"]) for r in extra) >= 180 or block_h > title_h * 3.0:
+                block = title_rows
+                limit_top = None
+                title_only = True
         x0 = min(r["x0"] for r in block) - pad
         x1 = max(r["x1"] for r in block) + pad
         y0 = min(r["y0"] for r in block) - pad
@@ -199,4 +212,5 @@ def crop_titleblock(pdf_path: Path, out_png: Path, *, dpi: int = 340,
         "w": int(pix.width),
         "h": int(pix.height),
         "dpi": dpi,
+        "title_only": title_only,
     }
