@@ -61,3 +61,23 @@ def test_cover_title_is_translated_and_fits_two_lines():
     assert len(lines) <= 2
     assert "忠实中文翻译" in poster_stage.SPEC_SYSTEM
     assert "最多 2 行" in poster_stage.SPEC_SYSTEM
+
+
+def test_compose_teaser_panels(tmp_path):
+    from PIL import Image
+    from app.modules import cards_deck
+
+    src = tmp_path / "wide.png"
+    Image.new("RGB", (1000, 200), (255, 255, 255)).save(src)
+    rel = cards_deck._compose_teaser_panels(
+        src, [[0, 0, 0.3, 1], [0.7, 0, 1, 1]], tmp_path / "assets"
+    )
+    assert rel == "assets/cover-teaser.png"
+    im = Image.open(tmp_path / "assets" / "cover-teaser.png")
+    assert im.width > im.height
+
+
+def test_poster_prompt_asks_for_four_items_per_panel():
+    from app.modules import poster_stage
+
+    assert "每个 panel 写 4 条" in poster_stage.SPEC_SYSTEM

@@ -220,6 +220,8 @@ cd apps/papercast-server
 | --- | --- |
 | `role` | `problem` → `method` → `evidence` → `result` → `detail`，`plan_pages` 按它**稳定排序**（没声明的沿用前一个块的 role；一个都没声明就完全不排序，老 spec 版面不动）。否则训练/消融这类细节会排到结果之后，读起来像「先讲完再补图」 |
 | `figure` / `figureCaption` | 声明**哪个 panel 的哪组要点由这张原图证明**，图卡页**紧跟在该 panel 之后**。没被任何 panel 认领的原图进「更多证据」附录（kicker 写明是补充材料，不冒充论证的一环）。允许与封面 teaser 用同一张，但两个论点不能抢同一张 |
+| `teaser.panels` | 封面主图可选：按 0–1 归一化或像素坐标裁出多个 panel 再横向拼起来。超宽多 panel 图整张塞封面会缩成看不清的窄带；不填就沿用整图，不会阻塞出图 |
+| `items` | 每个 panel 写 4 条（3 条会让页面下半页空；最多 4 条，超出会被自检砍） |
 | `figureNotes` | `{文件名: 一句中文说明}`，**清单里每张图都要给**。图注原文是从 PDF 抽的英文，直接印在卡片上等于让读者看外语 —— 早先实测印出过「Memory-path and hierarchy ablations. Labels show accuracy…」这种截断英文，而图里还烤着一份同样的英文（见下） |
 | `kicker` | 每个 panel 自带 4–8 字分类词。不再兜底成「要点 · 论文里的事实」这种每页都一样的套话 |
 | `subtitle` | 一句「痛点 → 方法 → 结果」，`spec` 与 `cover` **必须同一句**。封面主图框从 16:10 压到 16:9、标题顶档 124→100，正是为了给它腾出 4 行 |

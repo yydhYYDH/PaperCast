@@ -458,6 +458,52 @@ def _copy_asset(src: Path, assets: Path) -> str:
     return f"assets/{src.name}"
 
 
+def _compose_teaser_panels(src: Path, panels: list[Any], assets: Path) -> str:
+    """按 `teaser.panels` 裁出多个面板并横向拼成封面主图。
+
+    坐标支持 0-1 归一化或像素；面板顺序即拼接顺序。用于超宽多 panel 图：
+    整张塞进封面会缩成看不清的窄带，裁 2 个关键 panel 再拼，字能大一圈。
+    拼不出来就退回原图，不阻塞出图。
+    """
+    try:
+        from PIL import Image
+        im = Image.open(src).convert("RGB")
+    except Exception:
+        return _copy_asset(src, assets)
+    w, h = im.size
+    crops = []
+    for p in panels or []:
+        if not isinstance(p, (list, tuple)) or len(p) != 4:
+            continue
+        try:
+            vals = [float(v) for v in p]
+        except (TypeError, ValueError):
+            continue
+        if max(abs(v) for v in vals) <= 1.0:
+            box = (round(vals[0] * w), round(vals[1] * h),
+                   round(vals[2] * w), round(vals[3] * h))
+        else:
+            box = tuple(round(v) for v in vals)
+        box = (max(0, box[0]), max(0, box[1]), min(w, box[2]), min(h, box[3]))
+        if box[2] - box[0] < 20 or box[3] - box[1] < 20:
+            continue
+        crops.append(im.crop(box))
+    if not crops:
+        return _copy_asset(src, assets)
+    gap = 24
+    W = sum(c.width for c in crops) + gap * (len(crops) - 1)
+    H = max(c.height for c in crops)
+    canvas = Image.new("RGB", (W, H), (255, 255, 255))
+    x = 0
+    for c in crops:
+        canvas.paste(c, (x, 0))
+        x += c.width + gap
+    assets.mkdir(parents=True, exist_ok=True)
+    dst = assets / "cover-teaser.png"
+    canvas.save(dst)
+    return "assets/cover-teaser.png"
+
+
 #: 要点清单（.ledger）能占的净高。实测：内容区 1076px 减去 kicker 27、标题（1-2 行）、
 #: stack 行距与 3 条分隔线，留给行本身约 950px。**按条数均分**就是每行的上限 ——
 #: 之前写死 260px（3 条时下面空 200px），改成 330px 又让 4 条直接顶穿内容区、
@@ -1362,7 +1408,11 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
                 if asp and asp[1] / asp[0] > TALL_RATIO_THRESHOLD:
                     ratio = COVER_FIG_RATIO_TALL
             if src:
-                rel = _copy_asset(src, assets_dir)
+                teaser = pg.get("teaser") or {}
+                if teaser.get("panels"):
+                    rel = _compose_teaser_panels(src, teaser["panels"], assets_dir)
+                else:
+                    rel = _copy_asset(src, assets_dir)
                 used += 1
                 fig_html = (
                     f'        <figure class="frame-img r-{ratio} fit-contain">\n'
