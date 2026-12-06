@@ -1177,6 +1177,11 @@ def plan_pages(spec: dict[str, Any], cover: Optional[dict[str, Any]], digest: di
     # LLM 为每张图写的中文说明（spec.figureNotes）。图卡页优先用它 —— PDF 抽出来的
     # 图注是英文，直接印在卡片上等于让读者看外语（实测印出过截断的英文标题）。
     fig_notes = {Path(str(k)).name: str(v) for k, v in (spec.get("figureNotes") or {}).items() if v}
+    fig_takeaways = {
+        Path(str(k)).name: [str(x).strip() for x in v if str(x).strip()][:3]
+        for k, v in (spec.get("figureTakeaways") or {}).items()
+        if isinstance(v, list)
+    }
     teaser = cv.get("teaser") or spec.get("teaser") or {}
     teaser_name = Path(str(teaser.get("file") or "")).name
     raw_title = cv.get("title") or spec.get("title") or ""
@@ -1214,6 +1219,7 @@ def plan_pages(spec: dict[str, Any], cover: Optional[dict[str, Any]], digest: di
                 "title": str(fig_notes.get(Path(str(blk.get('file') or '')).name) or "").strip()
                           or blk.get("caption") or "",
                 "figure": {"file": blk.get("file"), "number": blk.get("number")},
+                "takeaways": fig_takeaways.get(Path(str(blk.get('file') or '')).name, []),
             })
             continue
         items = seq_items(blk.get("items") or blk.get("items_tall") or [], limit=max_items)
@@ -1253,6 +1259,7 @@ def plan_pages(spec: dict[str, Any], cover: Optional[dict[str, Any]], digest: di
                 "title": str(fig_notes.get(anchor) or "").strip() or blk.get("figureCaption") or "",
                 "title_kind": "md", "title_lines": 3,
                 "figure": {"file": anchor, "number": anchor[4:-4] if anchor.startswith("fig-") else ""},
+                "takeaways": fig_takeaways.get(anchor, []),
             })
 
     # 没被任何论点认领的原图放这里，kicker 写「更多证据」——
@@ -1269,7 +1276,8 @@ def plan_pages(spec: dict[str, Any], cover: Optional[dict[str, Any]], digest: di
         pages.append({"kind": "figure", "kicker": "更多证据",
                       "title": title,
                       "title_kind": "md", "title_lines": 3,
-                      "figure": extra.get("figure") or {}})
+                      "figure": extra.get("figure") or {},
+                      "takeaways": fig_takeaways.get(name, [])})
         used_figs.add(name)
 
     lims = [str(x) for x in (digest.get("limitations") or []) if str(x).strip()][:3]
@@ -1319,6 +1327,14 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
        作者动辄上百人的论文（如 DSeC）截图会很高，不限高会把封面撑穿（实测）。 */
     .frame-img.tb-shot { background: transparent; border: 0;
                          border-radius: 0; padding: 0; max-height: 190px; }
+    /* 图卡页只有一张图 + 一行图注，信息密度太低；补 2–3 条「怎么读这张图」。 */
+    .fig-takeaways { list-style: none; padding: 0; margin: 18px 0 0;
+                     display: flex; flex-direction: column; gap: 10px; }
+    .fig-takeaways li { position: relative; padding-left: 1.2em;
+                        font-family: var(--sans-zh); font-size: 24px;
+                        line-height: 1.45; color: rgba(var(--ink-rgb), .78); }
+    .fig-takeaways li::before { content: "·"; position: absolute; left: 0;
+                                color: var(--accent); font-weight: 700; }
     /* 上游模板的 .pipeline-v .step-title 间距 8px < 它自己 QA 的 16px 下限（R9 会 WARN）。 */
     .pipeline-v .step-title { margin-bottom: 18px; }
     /* 要点只有 3 条时，模板的 .ledger 会把内容挤在上半页、下半页留一大片空
@@ -1470,6 +1486,13 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
                 "        </figure>\n"
                 + (f'        <p class="img-cap">Fig. {_esc(cap)}</p>\n' if cap else "")
             )
+            takeaways = [str(x) for x in (pg.get("takeaways") or []) if str(x).strip()][:3]
+            if takeaways:
+                body += (
+                    '        <ul class="fig-takeaways">\n'
+                    + "".join(f'          <li>{inline(x)}</li>\n' for x in takeaways)
+                    + "        </ul>\n"
+                )
 
             sections.append(_page(pid=pid, kicker=pg["kicker"],
                                   title="<br>".join(inline(l) for l in _lines),

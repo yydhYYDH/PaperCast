@@ -81,3 +81,18 @@ def test_poster_prompt_asks_for_four_items_per_panel():
     from app.modules import poster_stage
 
     assert "每个 panel 写 4 条" in poster_stage.SPEC_SYSTEM
+
+
+def test_figure_takeaways_are_planned_and_prompted():
+    from app.modules import cards_deck, poster_stage
+
+    spec = {
+        "title": "T",
+        "columns": [[{"kind": "figure", "file": "fig-1.png", "number": "1"}]],
+        "figureNotes": {"fig-1.png": "这张图在证明什么"},
+        "figureTakeaways": {"fig-1.png": ["怎么读这条曲线", "它支撑了哪个结论"]},
+    }
+    pages = cards_deck.plan_pages(spec, None, {"limitations": []})
+    fig = [p for p in pages if p.get("kind") == "figure"][0]
+    assert fig["takeaways"] == ["怎么读这条曲线", "它支撑了哪个结论"]
+    assert "figureTakeaways" in poster_stage.SPEC_SYSTEM
