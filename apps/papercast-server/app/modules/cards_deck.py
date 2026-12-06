@@ -1268,12 +1268,11 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
     /* 论文图表按「不裁剪、不拉伸」用 fit-contain，模板的 --paper-2 底色会留灰边；
        图表是证据，直接浮在纸面上更干净。 */
     .frame-img.fit-contain { background: transparent; }
-    /* 首图里嵌的「论文头部截图」（标题 + 作者 + 单位）：白底 + 细边 + 内边距，
-       让它一眼看出是**论文原页的截图**（可核对出处），而不是排版出来的字。
-       max-height 是安全阀：作者动辄上百人的论文（如 DSeC）截图会很高，不限高会把
-       封面撑穿（实测），限到 240px 后即使超宽比也放得下。 */
-    .frame-img.tb-shot { background: #fff; border: 1px solid var(--line);
-                         border-radius: 8px; padding: 14px 20px; max-height: 240px; }
+    /* 首图里嵌的「论文头部截图」（标题 + 作者 + 单位）：只保留截图本身，
+       不加边框/圆角/内边距，避免看起来像一个框。max-height 是安全阀：
+       作者动辄上百人的论文（如 DSeC）截图会很高，不限高会把封面撑穿（实测）。 */
+    .frame-img.tb-shot { background: transparent; border: 0;
+                         border-radius: 0; padding: 0; max-height: 190px; }
     /* 上游模板的 .pipeline-v .step-title 间距 8px < 它自己 QA 的 16px 下限（R9 会 WARN）。 */
     .pipeline-v .step-title { margin-bottom: 18px; }
     /* 要点只有 3 条时，模板的 .ledger 会把内容挤在上半页、下半页留一大片空
@@ -1347,7 +1346,7 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
                 tar = _img_aspect(tb_src)
                 tstyle = f"aspect-ratio:{tar[0]}/{tar[1]}" if tar else ""
                 tb_html = (
-                    f'        <figure class="frame-img tb-shot fit-contain" style="{tstyle};max-height:190px;width:auto;margin:0 auto">\n'
+                    f'        <figure class="frame-img tb-shot fit-contain" style="{tstyle};max-height:190px;width:auto;margin:-12px auto 0">\n'
                     f'          <img src="{_esc(trel)}" alt="{_esc(pg["title"])} 论文标题与作者单位">\n'
                     "        </figure>\n"
                 )

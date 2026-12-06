@@ -169,7 +169,7 @@ def find_titleblock_rows(page: "pymupdf.Page") -> tuple[list[dict[str, Any]], Op
 
 
 def crop_titleblock(pdf_path: Path, out_png: Path, *, dpi: int = 340,
-                    pad: float = 6.0) -> Optional[dict[str, Any]]:
+                    pad: float = 2.0) -> Optional[dict[str, Any]]:
     """裁出第 1 页标题块并写成 PNG。返回元信息；定不到返回 None。"""
     pdf_path = Path(pdf_path)
     out_png = Path(out_png)
