@@ -179,15 +179,59 @@ def strip_formulas(text: str) -> tuple[str, list[str]]:
     return out, hits
 
 
+def _to_float(token: str) -> float | None:
+    t = token.replace(",", "").replace("，", "").strip().rstrip("%")
+    try:
+        return float(t)
+    except ValueError:
+        return None
+
+
+def _derived_percent_ok(token: str, sentence: str, hay_values: list[float]) -> bool:
+    """允许「提升约 5.1%」这类**由事实源两个数直接算出**的百分比。
+
+    只在句子带提升/下降语义、且 token 以 % 结尾时放行；不是随便算一个数就能过。
+    这样既支持「写百分比幅度」，又不至于把凭空编的百分比放进来。
+    """
+    if not token.strip().endswith("%"):
+        return False
+    if not any(k in sentence for k in ("提升", "提高", "下降", "降低", "减少", "增加", "涨", "降", "省", "高", "低", "差", "快", "慢")):
+        return False
+    target = _to_float(token)
+    if target is None:
+        return False
+    vals = [v for v in dict.fromkeys(hay_values) if v is not None and 0.001 <= abs(v) <= 1e7][:800]
+    tol = max(0.12, abs(target) * 0.02)
+    for i, a in enumerate(vals):
+        for b in vals[i + 1:]:
+            if a == 0 or b == 0:
+                continue
+            if abs(abs(a - b) / abs(b) * 100 - target) <= tol:
+                return True
+            if abs(abs(a - b) / abs(a) * 100 - target) <= tol:
+                return True
+    return False
+
+
 def _drop_untraceable(body: str, haystack: str) -> tuple[str, list[str]]:
-    """把含「事实源里找不到的数字」的句子删掉，返回 (新正文, 被删的数字)。"""
+    """把含「事实源里找不到的数字」的句子删掉，返回 (新正文, 被删的数字)。
+
+    例外：由事实源两个数直接算出的百分比（如「提升约 5%」）放行，见 `_derived_percent_ok`。
+    """
     flat = re.sub(r"[\s,，]", "", haystack)
+    hay_values = [v for v in (_to_float(m.group(0)) for m in NUM.finditer(haystack)) if v is not None]
     kept, dropped = [], []
     for para in body.split("\n\n"):
         sents = re.split(r"(?<=[。！？!?；;])", para)
         good = []
         for s in sents:
-            bad = [n for n in numbers_in(s) if re.sub(r"[\s,，]", "", n) not in flat and n.rstrip("%") not in flat]
+            bad = []
+            for n in numbers_in(s):
+                if re.sub(r"[\s,，]", "", n) in flat or n.rstrip("%") in flat:
+                    continue
+                if _derived_percent_ok(n, s, hay_values):
+                    continue
+                bad.append(n)
             if bad:
                 dropped.extend(bad)
                 continue
@@ -229,6 +273,32 @@ def _truncate_body(body: str, limit: int = 1000) -> str:
         if i > limit * 0.55:
             return clipped[: i + (len(sep) if sep != "\n\n" else 0)].strip()
     return clipped.strip()
+
+
+JUDGMENT_LABEL = re.compile(
+    r"^\s*(?:我的判断(?:是)?|我的看法(?:是)?|我的观点(?:是)?|我的结论(?:是)?|"
+    r"我看下来|总的来说|整体来看|一句话总结|总结一下)\s*[：:，,、]?\s*"
+)
+
+
+def _strip_judgment_labels(body: str) -> str:
+    """去掉段首的「我的判断：/我的看法是：」标签；最后一段若是判断段，去掉标签后并入上一段。
+
+    2026-12-06 用户要求：小红书不再出现「我的判断」这一类收尾段。
+    prompt 已禁止，这里是最后一道保险（也兼容旧 prompt / 模型偶尔复发）。
+    """
+    paras = [p.strip() for p in body.split("\n\n") if p.strip()]
+    out: list[str] = []
+    for i, p in enumerate(paras):
+        stripped = JUDGMENT_LABEL.sub("", p, count=1).strip()
+        changed = stripped != p
+        if changed and i == len(paras) - 1 and out:
+            prev = out[-1].rstrip()
+            sep = "" if prev.endswith(("。", "！", "？", "!", "?", "…")) else " "
+            out[-1] = prev + sep + stripped
+        else:
+            out.append(stripped)
+    return "\n\n".join(out)
 
 
 # --------------------------------------------------------------------------- #
@@ -657,6 +727,10 @@ async def _gen_xhs_variant(
     body, dropped_nums = _drop_untraceable(body, haystack)
     if dropped_nums:
         ctx.log("warn", f"{label} 删除含无法回溯数字的句子，涉及数字：{sorted(set(dropped_nums))[:8]}")
+    before = body
+    body = _strip_judgment_labels(body)
+    if body != before:
+        ctx.log("info", f"{label} 已移除「我的判断/我的看法」标签（判断段并入上一段）")
     body = _truncate_body(body, spec.body_max)
     if article_mode:
         body = _strip_article_attribution(body)

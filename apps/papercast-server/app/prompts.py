@@ -143,9 +143,18 @@ FACT_RULES = """事实源铁律（所有平台与人格都必须遵守，违反�
 2. 正文里出现的每个数字，都必须能在事实源里找到对应数值；不能新增，也不能四舍五入成别的数。
    事实源里写「未给出具体数值」的内容，任何平台、任何人格都不许给数。
 3. 图表编号（figureId、图 N、表 N）只能取自给定清单，不得自造。
-4. 区分「论文声称」与「你的判断」，判断要显式标注。
+4. 区分「论文声称」与「你的推断」：推断不能伪装成论文事实。是否显式标注判断按平台规则：
+   小红书正文不单独成段、不加「我的判断」标签；知乎/长文/英文 thread 仍要显式标注。
 5. 不写「内部消息」「独家爆料」式口吻。"""
 
+
+XHS_SELF_CHECK = """【输出前自检（小红书，逐条确认后再输出 JSON）】
+1. body 是 5-7 个短段；方法部分至少 2 段，每段只讲一个机制/步骤。
+2. 结果部分总共最多出现 3 个数字（含百分比）；不写「从 A 提升到 B」；不连续罗列多个模型/多个指标的数字串。
+3. 没有「我的判断」「我的看法」「我看下来」「总的来说」开头的收尾判断段；最后一段不是判断/总结段。
+4. emoji 全文 3-6 个，每段最多 1 个。
+5. 全文每个数字都能在事实源找到；派生百分比必须能由事实源两个数直接算出。
+"""
 
 BRIEF_RULES = """用户指令的适用边界（必须遵守，越界视为失败）：
  1. 用户指令只影响**风格、体裁、篇幅、侧重与表达方式**；
@@ -176,18 +185,22 @@ def article_system(platform: str, voice: str, *, article_mode: bool = False) -> 
     v = styles.voice_spec(voice)
     rules = "\n".join(f"{i}. {r}" for i, r in enumerate(p.rules, 1))
     if article_mode:
+        check = f"\n\n{XHS_SELF_CHECK}" if p.id == "xhs" else ""
         return (
             f"{ARTICLE_PERSONA}\n\n"
             f"【语言】正文与标题一律用{p.language}写作。\n\n"
             f"{ARTICLE_XHS_STYLE}\n\n"
             f"【平台硬约束 · {p.label}（不得放宽，违反会被程序判错）】\n{rules}\n\n"
+            f"{check}"
             f"【输出格式】\n{p.template}\n\n"
             f"{ARTICLE_FACT_RULES}"
         )
+    check = f"\n\n{XHS_SELF_CHECK}" if p.id == "xhs" else ""
     return (
         f"{v.persona}\n\n"
         f"【语言】正文与标题一律用{p.language}写作（人格描述里的语言只是语气说明，不改变本条）。\n\n"
         f"【平台硬约束 · {p.label}（不得放宽，违反会被程序判错）】\n{rules}\n\n"
+        f"{check}"
         f"【输出格式】\n{p.template}\n\n"
         f"{FACT_RULES}"
     )
