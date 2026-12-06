@@ -52,3 +52,12 @@ def test_numeric_hotspot_flags_only_dense_paragraphs():
 def test_from_to_detector():
     assert gen.FROM_TO_NUM.search("平均分从 60.43 提升到 61.97")
     assert not gen.FROM_TO_NUM.search("平均分提升约 2.5%")
+
+
+def test_cover_title_is_translated_and_fits_two_lines():
+    from app.modules import cards_deck, poster_stage
+
+    _size, lines = cards_deck.fit_title("JeVLM：让 VLM 轻松实现 System 1.5", "display", max_lines=2)
+    assert len(lines) <= 2
+    assert "忠实中文翻译" in poster_stage.SPEC_SYSTEM
+    assert "最多 2 行" in poster_stage.SPEC_SYSTEM

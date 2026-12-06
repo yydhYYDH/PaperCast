@@ -1347,13 +1347,13 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
                 tar = _img_aspect(tb_src)
                 tstyle = f"aspect-ratio:{tar[0]}/{tar[1]}" if tar else ""
                 tb_html = (
-                    f'        <figure class="frame-img tb-shot fit-contain" style="{tstyle}">\n'
+                    f'        <figure class="frame-img tb-shot fit-contain" style="{tstyle};max-height:190px;width:auto;margin:0 auto">\n'
                     f'          <img src="{_esc(trel)}" alt="{_esc(pg["title"])} 论文标题与作者单位">\n'
                     "        </figure>\n"
                 )
             fig_html = ""
-            # 嵌了头部截图就腾地方：teaser 从 16:9 收到 21:9，且不再放 chips 行。
-            ratio = "21x9" if tb_html else COVER_FIG_RATIO
+            # 标题块保留，但压到 190px 高；主图收回 16:9，不再为了塞下标题截图挤成 21:9。
+            ratio = COVER_FIG_RATIO
             teaser_name = Path(str((pg.get("teaser") or {}).get("file") or "")).name
             # 首图不放空：撞图已由 resolve_cover_teaser 在 plan 阶段解决，这里只认文件是否存在。
             src = _fig_src(pg.get("teaser") or {}, figures_dir) if teaser_name else None
@@ -1385,7 +1385,7 @@ def build_html(pages: list[dict[str, Any]], figures_dir: Path, out_dir: Path, *,
                 lead_size, lead_html = fit_lead(sub)
                 fig_html += (f'        <p class="lead" style="font-size:{lead_size}px">'
                              f'{lead_html}</p>\n')
-            size, lines = fit_title(pg["title"], "display")
+            size, lines = fit_title(pg["title"], "display", max_lines=2)
             head_kicker = " · ".join(dedupe_parts(pg.get("kicker"), pg.get("venue"), brand))
             body = (
                 f'        <p class="kicker">{_esc(head_kicker)}</p>\n'
