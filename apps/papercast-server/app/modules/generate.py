@@ -27,6 +27,11 @@ class GenerateError(RuntimeError):
 
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 NUM = re.compile(r"\d+(?:[.,]\d+)*\s*%?")
+# 结果数字：带 %/×/倍/秒 的数值，以及 70.74 这类分数；模型名/版本号（Qwen3.5、GPT-6.1、
+# System 1、H100）和 1024 token、3 个基准这类过程数字不算，避免误伤。
+RESULT_UNIT_NUM = re.compile(r"(?<![A-Za-z0-9_.\-])(\d+(?:\.\d+)?)\s*(?:%|×|倍|秒|s|ms|分)")
+DECIMAL_NUM = re.compile(r"(?<![A-Za-z0-9_.\-])(\d+\.\d+)(?!\d)")
+FROM_TO_NUM = re.compile(r"从\s*\d[^。；\n]{0,40}?(?:提升到|提高到|降到|降低到|变成|到|至)\s*\d")
 # 公式痕迹判定统一在 styles 里（含 `$0.001` 这类金额的护栏）；这里不再自己维护一份正则
 FORMULA = styles.FORMULA
 
@@ -177,6 +182,31 @@ def strip_formulas(text: str) -> tuple[str, list[str]]:
         out = FORMULA.sub("", out)
         out = styles.DOLLAR_PAIR.sub(lambda m: "" if styles.is_inline_math(m.group(0)) else m.group(0), out)
     return out, hits
+
+
+def _result_number_count(text: str) -> int:
+    """数「结果数字」：带 %/×/倍/秒 的数值和 70.74 这类分数；忽略模型名/过程数字。"""
+    starts: set[int] = set()
+    for m in RESULT_UNIT_NUM.finditer(text or ""):
+        starts.add(m.start(1))
+    for m in DECIMAL_NUM.finditer(text or ""):
+        prefix = (text or "")[max(0, m.start() - 8):m.start()].lower()
+        if prefix.endswith("system "):
+            continue
+        starts.add(m.start(1))
+    return len(starts)
+
+
+def _numeric_hotspot(body: str) -> list[tuple[int, int]]:
+    """返回 (段落序号, 结果数字个数) 里超过 3 个的段落。"""
+    out: list[tuple[int, int]] = []
+    for i, para in enumerate((body or "").split("\n\n")):
+        if not para.strip():
+            continue
+        n = _result_number_count(para)
+        if n > 3:
+            out.append((i, n))
+    return out
 
 
 def _to_float(token: str) -> float | None:
@@ -680,19 +710,39 @@ async def _gen_xhs_variant(
     source = ""
     if isinstance(data.get("meta", {}).get("zhihu"), dict):
         source = "知乎 · " + (data["meta"]["zhihu"].get("author") or "文章")
-    try:
-        raw = await ctx.llm.chat_json(
-            prompts.article_system("xhs", voice, article_mode=article_mode),
-            prompts.article_user(
-                digest.title, digest_json, figures, _brief_of(ctx),
-                article_mode=article_mode, content_md=data.get("markdown", ""), source=source,
-            ),
-            max_tokens=16000,
-        )
-    except Exception as e:
-        raise GenerateError("LLM_XHS_FAILED", f"{label}文案生成失败：{e}") from e
-    if not isinstance(raw, dict):
-        raise GenerateError("LLM_BAD_XHS", f"{label}返回的文案不是 JSON 对象")
+    system = prompts.article_system("xhs", voice, article_mode=article_mode)
+    base_user = prompts.article_user(
+        digest.title, digest_json, figures, _brief_of(ctx),
+        article_mode=article_mode, content_md=data.get("markdown", ""), source=source,
+    )
+    raw: Any = None
+    for attempt in range(2):
+        user = base_user
+        if attempt:
+            hotspot = _numeric_hotspot(str((raw or {}).get("body") or ""))
+            max_n = max((n for _, n in hotspot), default=0)
+            user = base_user + (
+                "\n\n【上次输出不合格，必须修正】\n"
+                f"上次正文有一段出现 {max_n} 个结果数字（上限 3），或出现了「从 A 提升到 B」的两端数字。\n"
+                "请重写 body：\n"
+                "- 结果部分总共最多 2 个结果数字（百分比/×/倍/秒/分数）；不要列多个模型/多个指标的数字串；\n"
+                "- 不要写「从 A 提升到 B」，只写「提升约 X%」或定性描述（明显提升/基本持平）；\n"
+                "- 方法里的必要数字（如 1024 token）可以保留；模型名/版本号不算数字。\n"
+                "其他要求全部不变，只输出 JSON。"
+            )
+        try:
+            raw = await ctx.llm.chat_json(system, user, max_tokens=16000)
+        except Exception as e:
+            raise GenerateError("LLM_XHS_FAILED", f"{label}文案生成失败：{e}") from e
+        if not isinstance(raw, dict):
+            raise GenerateError("LLM_BAD_XHS", f"{label}返回的文案不是 JSON 对象")
+        body_try = str(raw.get("body") or "")
+        if not _numeric_hotspot(body_try) and not FROM_TO_NUM.search(body_try):
+            break
+        if attempt == 0:
+            ctx.log("warn", f"{label} 结果数字过多/出现「从 A 到 B」，按约束重写一次…")
+    if _numeric_hotspot(str(raw.get("body") or "")) or FROM_TO_NUM.search(str(raw.get("body") or "")):
+        ctx.log("warn", f"{label} 重写后仍有数字密度问题，保留当前版本供人工复核")
 
     # ---- 标题：按计重规则挑选 / 兜底 ----
     candidates = [str(t).strip() for t in (raw.get("candidateTitles") or []) if str(t).strip()]

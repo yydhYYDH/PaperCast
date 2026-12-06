@@ -36,3 +36,19 @@ def test_drop_untraceable_keeps_derived_percent_drops_invented():
     assert kept and not dropped
     kept2, dropped2 = gen._drop_untraceable("平均分提升了 99%。", hay)
     assert not kept2 and dropped2
+
+
+def test_result_number_count_ignores_model_names_and_process_numbers():
+    text = "System 1 和 System 2；Qwen3.5-9B；GPT-6.1；H100；1024 token；3 个骨干；提升 7.5%，加速 14.0×，70.74 分"
+    assert gen._result_number_count(text) == 3
+
+
+def test_numeric_hotspot_flags_only_dense_paragraphs():
+    hot = gen._numeric_hotspot("提升 7.5%、83%、91.0%、14.0× 都出现在同一段。")
+    assert hot and hot[0][1] == 4
+    assert not gen._numeric_hotspot("提升 7.5%，其余明显改善。")
+
+
+def test_from_to_detector():
+    assert gen.FROM_TO_NUM.search("平均分从 60.43 提升到 61.97")
+    assert not gen.FROM_TO_NUM.search("平均分提升约 2.5%")
