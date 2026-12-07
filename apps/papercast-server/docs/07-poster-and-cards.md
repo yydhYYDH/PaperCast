@@ -70,6 +70,12 @@
   不编像素坐标；`left_right` 会把左右两块裁出来横向拼。LLM 保守选 `none` 时，渲染端对
   宽高比 >3 且图注带 comparison/qualitative/panel 等关键词的图自动兜底为 `left_right`。
 
+### 整页截图保护（2026-12-07）
+
+图注驱动的抽图偶尔会把「标题 + 作者 + Abstract + 图」整页裁成 `fig-1`（Recurloop 实测占页面 78%）。
+现在 intake 会把图注裁剪框超过页面 **65%** 的图标成 `page_like`，poster 的 `_available_figures()`
+直接跳过它；封面 teaser 还会由 `_ensure_safe_teaser()` 兜底换成正常 Figure。
+
 ### 落到 run 目录的哪里
 
 ```

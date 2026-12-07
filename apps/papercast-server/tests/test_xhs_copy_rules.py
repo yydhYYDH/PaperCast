@@ -117,3 +117,32 @@ def test_teaser_crop_falls_back_for_wide_comparison():
     cover = {"teaser": {"file": "fig-4.png", "crop": "none"}}
     poster_stage._apply_teaser_crop(cover, figs)
     assert cover["teaser"]["panels"] == [[0.0, 0.0, 0.4, 1.0], [0.6, 0.0, 1.0, 1.0]]
+
+
+def test_page_like_figure_is_not_offered_to_poster(tmp_path):
+    from app.modules import poster_stage
+
+    intake = tmp_path / "intake"
+    (intake / "images").mkdir(parents=True)
+    (intake / "images" / "fig-1.png").write_bytes(b"x")
+    (intake / "images" / "fig-2.png").write_bytes(b"x")
+    (intake / "figures.json").write_text(
+        '[{"file":"images/fig-1.png","page_like":true},'
+        '{"file":"images/fig-2.png","page_like":false}]',
+        encoding="utf-8",
+    )
+    names = [f["file"] for f in poster_stage._available_figures(intake)]
+    assert names == ["fig-2.png"]
+
+
+def test_safe_teaser_replaces_page_like_with_normal_figure():
+    from app.modules import poster_stage
+
+    figs = [
+        {"file": "fig-1.png", "page_like": True, "kind": "fig", "width": 1086, "height": 1393},
+        {"file": "fig-7.png", "page_like": False, "kind": "fig", "width": 1430, "height": 573,
+         "caption": "FLOPs vs loss"},
+    ]
+    cover = {"teaser": {"file": "fig-1.png"}}
+    poster_stage._ensure_safe_teaser(cover, figs)
+    assert cover["teaser"]["file"] == "fig-7.png"

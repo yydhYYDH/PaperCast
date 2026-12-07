@@ -238,6 +238,24 @@ def _apply_teaser_crop(cover: dict[str, Any], figures: list[dict[str, Any]] | No
         teaser["panels"] = [list(p) for p in TEASER_CROPS["left_right"]]
 
 
+def _ensure_safe_teaser(cover: dict[str, Any], figures: list[dict[str, Any]]) -> None:
+    """封面 teaser 不能是整页截图；命中就换一张正常 Figure。"""
+    teaser = cover.get("teaser")
+    if not isinstance(teaser, dict):
+        return
+    name = Path(str(teaser.get("file") or "")).name
+    chosen = next((f for f in figures if Path(str(f.get("file") or "")).name == name), None)
+    if not chosen or not chosen.get("page_like"):
+        return
+    alt = next(
+        (f for f in demo_figure_order(figures)
+         if not f.get("page_like") and f.get("kind") == "fig" and f.get("width") and f.get("height")),
+        None,
+    )
+    if alt:
+        cover["teaser"] = {"file": alt["file"], "caption": (alt.get("caption") or "")[:120]}
+
+
 def _numbers(text: str) -> list[str]:
     return NUM_RE.findall(text or "")
 
@@ -297,6 +315,9 @@ def _available_figures(intake_dir: Path) -> list[dict[str, Any]]:
             if p.name == TITLEBLOCK_NAME:
                 continue
             m = meta.get(p.name, {})
+            if m.get("page_like"):
+                # 整页截图（如 Recurloop fig-1）：不给模型选，避免上封面或图卡
+                continue
             out.append({
                 "file": p.name,
                 "caption": (m.get("caption") or "")[:120],
@@ -304,6 +325,7 @@ def _available_figures(intake_dir: Path) -> list[dict[str, Any]]:
                 # 同尺寸（px）也带下去：模型要靠它判断「这是不是一张竖版效果样例图」
                 "width": int(m.get("width") or 0),
                 "height": int(m.get("height") or 0),
+                "page_like": bool(m.get("page_like")),
             })
     return out
 
@@ -485,6 +507,7 @@ async def _write_spec(ctx, digest: dict[str, Any], figures: list[dict[str, Any]]
                 if isinstance(t, dict) and Path(str(t.get("file") or "")).name not in {f["file"] for f in figures}:
                     cover.pop("teaser", None)
                 cover.setdefault("footer", spec.get("footer") or "")
+                _ensure_safe_teaser(cover, figures)
                 _apply_teaser_crop(cover, figures)
             return spec, cover, stats
         except Exception as e:  # 校验失败：带上原因重来一次

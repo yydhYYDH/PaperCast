@@ -80,6 +80,11 @@ def _noop(level: str, text: str) -> None:  # pragma: no cover
     pass
 
 
+#: 图注驱动的裁剪框超过页面这个比例，基本是「整页截图」而不是一张图；
+#: 标记为 page_like，poster/封面选择会跳过。2026-12-07 Recurloop fig-1 实测 78%。
+MAX_FIGURE_PAGE_RATIO = 0.65
+
+
 @dataclass
 class Figure:
     id: str
@@ -93,6 +98,7 @@ class Figure:
     height: int
     source: str  # "raster" | "render"
     area: float = 0.0
+    page_like: bool = False
 
     def as_dict(self) -> dict:
         return {
@@ -106,6 +112,7 @@ class Figure:
             "width": self.width,
             "height": self.height,
             "source": self.source,
+            "page_like": self.page_like,
         }
 
 
@@ -530,6 +537,12 @@ def parse_pdf(
                     f"p{pno + 1} 图注区域未能定位（{cap['text'][:40]}），已保留图注文字"
                 )
                 continue
+            page_like = height > page.rect.height * MAX_FIGURE_PAGE_RATIO
+            if page_like:
+                result.warnings.append(
+                    f"p{pno + 1} 图注区域占页面 {height / page.rect.height:.0%}，"
+                    f"疑似整页截图（{cap['text'][:40]}），标记 page_like，不用于封面/组图"
+                )
             clip = clip & page.rect
             if clip.is_empty:
                 continue
@@ -578,6 +591,7 @@ def parse_pdf(
                     height=int(h),
                     source=source,
                     area=round(clip.get_area(), 1),
+                    page_like=page_like,
                 )
             )
     log("info", f"图注驱动抽图：{len(result.figures)} 张")
