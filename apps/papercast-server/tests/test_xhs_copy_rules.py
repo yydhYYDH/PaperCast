@@ -146,3 +146,27 @@ def test_safe_teaser_replaces_page_like_with_normal_figure():
     cover = {"teaser": {"file": "fig-1.png"}}
     poster_stage._ensure_safe_teaser(cover, figs)
     assert cover["teaser"]["file"] == "fig-7.png"
+
+
+def test_emoji_moves_to_paragraph_start_only():
+    body = "第一句。🔍 第二句。\n\n🛠️ 第三句。\n\n最后一句。📊"
+    out = gen._normalize_emoji_positions(body)
+    paras = out.split("\n\n")
+    assert paras[0].startswith("🔍 ")
+    assert paras[1].startswith("🛠️ ")
+    assert paras[2].startswith("📊 ")
+    assert "🔍" not in paras[0][2:]
+    assert "📊" not in paras[2][2:]
+
+
+def test_empty_closing_is_dropped():
+    body = "第一段。\n\n第二段。\n\n🎮 想自己看的话，注意这里只是记录历史回放。"
+    out = gen._drop_empty_closing(body)
+    assert "想自己看" not in out
+    assert out == "第一段。\n\n第二段。"
+
+
+def test_prompt_requires_emoji_at_paragraph_start():
+    s = prompts.article_system("xhs", "independent")
+    assert "emoji 只能放在段首" in s
+    assert "想自己看的话" in s

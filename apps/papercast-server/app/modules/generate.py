@@ -27,6 +27,10 @@ class GenerateError(RuntimeError):
 
 CJK = re.compile(r"[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]")
 NUM = re.compile(r"\d+(?:[.,]\d+)*\s*%?")
+EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F]")
+EMPTY_CLOSING_RE = re.compile(
+    r"^(?:[^\u4e00-\u9fff]{0,4}\s*)?(?:想自己看|建议自己看|感兴趣可以看|想看原文|想看细节|自己去翻)"
+)
 # 结果数字：带 %/×/倍/秒 的数值，以及 70.74 这类分数；模型名/版本号（Qwen3.5、GPT-6.1、
 # System 1、H100）和 1024 token、3 个基准这类过程数字不算，避免误伤。
 RESULT_UNIT_NUM = re.compile(r"(?<![A-Za-z0-9_.\-])(\d+(?:\.\d+)?)\s*(?:%|×|倍|秒|s|ms|分)")
@@ -303,6 +307,34 @@ def _truncate_body(body: str, limit: int = 1000) -> str:
         if i > limit * 0.55:
             return clipped[: i + (len(sep) if sep != "\n\n" else 0)].strip()
     return clipped.strip()
+
+
+def _normalize_emoji_positions(body: str) -> str:
+    """emoji 只做段首标记：句尾/句中的 emoji 移到段首，每段最多留一个。"""
+    paras: list[str] = []
+    for p in (body or "").split("\n\n"):
+        p = p.strip()
+        if not p:
+            continue
+        hits = [m for m in EMOJI_RE.finditer(p) if m.group(0) != "\ufe0f"]
+        if not hits:
+            paras.append(p)
+            continue
+        first = hits[0].group(0)
+        if p.startswith("\ufe0f", hits[0].end()):
+            first += "\ufe0f"
+        clean = EMOJI_RE.sub("", p).strip()
+        clean = re.sub(r"[ \t]+", " ", clean).strip()
+        paras.append(f"{first} {clean}" if clean else "")
+    return "\n\n".join(x for x in paras if x)
+
+
+def _drop_empty_closing(body: str) -> str:
+    """删掉「想自己看的话…」这类没有信息量的最后一段。"""
+    paras = [p for p in (body or "").split("\n\n") if p.strip()]
+    if len(paras) >= 2 and EMPTY_CLOSING_RE.search(paras[-1].strip()):
+        paras.pop()
+    return "\n\n".join(paras)
 
 
 JUDGMENT_LABEL = re.compile(
@@ -781,6 +813,8 @@ async def _gen_xhs_variant(
     body = _strip_judgment_labels(body)
     if body != before:
         ctx.log("info", f"{label} 已移除「我的判断/我的看法」标签（判断段并入上一段）")
+    body = _normalize_emoji_positions(body)
+    body = _drop_empty_closing(body)
     body = _truncate_body(body, spec.body_max)
     if article_mode:
         body = _strip_article_attribution(body)
