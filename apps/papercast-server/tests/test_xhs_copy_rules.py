@@ -183,3 +183,15 @@ def test_compact_cover_title_avoids_method_only():
     assert ":" not in cover["title"] or "LoopMax" in cover["title"]
     assert len(cover["title"].replace("LoopMax", "")) > 4
     assert "循环 Transformer" in cover["title"]
+
+
+def test_compact_cover_title_keeps_chinese_for_long_english_method():
+    from app.modules import poster_stage
+
+    cover = {
+        "title": "Unified Continuous Diffusion：统一多模态建模",
+        "chips": ["统一多模态模型", "连续扩散", "流匹配"],
+    }
+    poster_stage._compact_cover_title(cover)
+    assert "统一多模态" in cover["title"]
+    assert cover["title"] != "Unified Continuous Diffusion"

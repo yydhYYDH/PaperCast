@@ -249,17 +249,33 @@ def _compact_cover_title(cover: dict[str, Any]) -> None:
     shown = "".join(lines).strip()
     raw_flat = re.sub(r"\s+", "", title)
     shown_flat = re.sub(r"\s+", "", shown)
-    if len(shown_flat) >= max(8, int(len(raw_flat) * 0.55)):
+    raw_suffix = re.split(r"[：:]", title, maxsplit=1)[-1]
+    shown_suffix = re.split(r"[：:]", shown, maxsplit=1)[-1]
+    missing_zh = bool(re.search(r"[\u4e00-\u9fff]", raw_suffix)) and not bool(
+        re.search(r"[\u4e00-\u9fff]", shown_suffix)
+    )
+    if not missing_zh and len(shown_flat) >= max(8, int(len(raw_flat) * 0.55)):
         return
     method = re.split(r"[：:]", title, maxsplit=1)[0].strip()
     chips = [str(c).strip() for c in (cover.get("chips") or []) if str(c).strip()]
+
+    def _has_chinese_suffix(cand: str) -> bool:
+        _s, _l = cards_deck.fit_title(cand, "display", max_lines=2)
+        shown = "".join(_l)
+        if "：" not in shown and ":" not in shown:
+            return False
+        suffix = re.split(r"[：:]", shown, maxsplit=1)[-1]
+        return bool(re.search(r"[\u4e00-\u9fff]", suffix))
+
     best = shown
     for chip in chips[:3]:
-        cand = f"{method}：{chip}"
-        _s, _l = cards_deck.fit_title(cand, "display", max_lines=2)
-        got = "".join(_l).strip()
-        if len(got) > len(best):
-            best = got
+        candidates = [f"{method}：{chip}"]
+        if len(chip) > 5:
+            candidates.append(f"{method}：{chip[:5]}")
+        for cand in candidates:
+            if _has_chinese_suffix(cand) and len(cand) > len(best):
+                best = cand
+                break
     if best and best != shown:
         cover["title"] = best
 
