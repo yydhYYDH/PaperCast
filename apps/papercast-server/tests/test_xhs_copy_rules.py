@@ -170,3 +170,16 @@ def test_prompt_requires_emoji_at_paragraph_start():
     s = prompts.article_system("xhs", "independent")
     assert "emoji 只能放在段首" in s
     assert "想自己看的话" in s
+
+
+def test_compact_cover_title_avoids_method_only():
+    from app.modules import poster_stage
+
+    cover = {
+        "title": "LoopMax：为循环 Transformer 做激进的推测解码",
+        "chips": ["循环 Transformer", "推测解码", "前缀 KV 缓存复用"],
+    }
+    poster_stage._compact_cover_title(cover)
+    assert ":" not in cover["title"] or "LoopMax" in cover["title"]
+    assert len(cover["title"].replace("LoopMax", "")) > 4
+    assert "循环 Transformer" in cover["title"]

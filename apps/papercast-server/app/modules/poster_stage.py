@@ -240,6 +240,30 @@ def _apply_teaser_crop(cover: dict[str, Any], figures: list[dict[str, Any]] | No
         teaser["panels"] = [list(p) for p in TEASER_CROPS["left_right"]]
 
 
+def _compact_cover_title(cover: dict[str, Any]) -> None:
+    """封面标题如果被 2 行限制截成只剩方法名，用方法名 + chips 兜底。"""
+    title = str(cover.get("title") or "").strip()
+    if not title:
+        return
+    _size, lines = cards_deck.fit_title(title, "display", max_lines=2)
+    shown = "".join(lines).strip()
+    raw_flat = re.sub(r"\s+", "", title)
+    shown_flat = re.sub(r"\s+", "", shown)
+    if len(shown_flat) >= max(8, int(len(raw_flat) * 0.55)):
+        return
+    method = re.split(r"[：:]", title, maxsplit=1)[0].strip()
+    chips = [str(c).strip() for c in (cover.get("chips") or []) if str(c).strip()]
+    best = shown
+    for chip in chips[:3]:
+        cand = f"{method}：{chip}"
+        _s, _l = cards_deck.fit_title(cand, "display", max_lines=2)
+        got = "".join(_l).strip()
+        if len(got) > len(best):
+            best = got
+    if best and best != shown:
+        cover["title"] = best
+
+
 def _ensure_safe_teaser(cover: dict[str, Any], figures: list[dict[str, Any]]) -> None:
     """封面 teaser 不能是整页截图；命中就换一张正常 Figure。"""
     teaser = cover.get("teaser")
@@ -509,6 +533,7 @@ async def _write_spec(ctx, digest: dict[str, Any], figures: list[dict[str, Any]]
                 if isinstance(t, dict) and Path(str(t.get("file") or "")).name not in {f["file"] for f in figures}:
                     cover.pop("teaser", None)
                 cover.setdefault("footer", spec.get("footer") or "")
+                _compact_cover_title(cover)
                 _ensure_safe_teaser(cover, figures)
                 _apply_teaser_crop(cover, figures)
             return spec, cover, stats
