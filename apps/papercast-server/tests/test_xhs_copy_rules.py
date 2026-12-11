@@ -195,3 +195,27 @@ def test_compact_cover_title_keeps_chinese_for_long_english_method():
     poster_stage._compact_cover_title(cover)
     assert "统一多模态" in cover["title"]
     assert cover["title"] != "Unified Continuous Diffusion"
+
+
+def test_table_teaser_is_replaced_with_a_real_figure():
+    from app.modules import poster_stage
+
+    figs = [
+        {"file": "table-3.png", "kind": "table", "width": 1086, "height": 174},
+        {"file": "fig-2.png", "kind": "fig", "width": 1086, "height": 552},
+    ]
+    cover = {"teaser": {"file": "table-3.png"}}
+    poster_stage._ensure_safe_teaser(cover, figs)
+    assert cover["teaser"]["file"] == "fig-2.png"
+
+
+def test_compact_cover_title_keeps_weMM_chinese_suffix():
+    from app.modules import poster_stage
+
+    cover = {
+        "title": "WeMM-Embedding-Omni：跨越模态、任务与规模的嵌入前沿",
+        "chips": ["全模态嵌入", "音视频联合建模", "多教师蒸馏"],
+    }
+    poster_stage._compact_cover_title(cover)
+    assert "：" in cover["title"]
+    assert "WeMM-Embedding-Omni" in cover["title"]

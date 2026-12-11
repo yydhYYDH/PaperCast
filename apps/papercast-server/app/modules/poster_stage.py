@@ -254,7 +254,8 @@ def _compact_cover_title(cover: dict[str, Any]) -> None:
     missing_zh = bool(re.search(r"[\u4e00-\u9fff]", raw_suffix)) and not bool(
         re.search(r"[\u4e00-\u9fff]", shown_suffix)
     )
-    if not missing_zh and len(shown_flat) >= max(8, int(len(raw_flat) * 0.55)):
+    truncated = shown_flat != raw_flat and raw_flat.startswith(shown_flat)
+    if not truncated and not missing_zh and len(shown_flat) >= max(8, int(len(raw_flat) * 0.55)):
         return
     method = re.split(r"[：:]", title, maxsplit=1)[0].strip()
     chips = [str(c).strip() for c in (cover.get("chips") or []) if str(c).strip()]
@@ -287,7 +288,10 @@ def _ensure_safe_teaser(cover: dict[str, Any], figures: list[dict[str, Any]]) ->
         return
     name = Path(str(teaser.get("file") or "")).name
     chosen = next((f for f in figures if Path(str(f.get("file") or "")).name == name), None)
-    if not chosen or not chosen.get("page_like"):
+    if not chosen:
+        return
+    bad = chosen.get("page_like") or chosen.get("kind") == "table" or name.startswith("table-")
+    if not bad:
         return
     alt = next(
         (f for f in demo_figure_order(figures)
